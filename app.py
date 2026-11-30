@@ -61,10 +61,18 @@ def send_test_email(recipient, subject, body):
         smtp_user = st.secrets["SMTP_USER"]
         smtp_password = st.secrets["SMTP_PASSWORD"]
 
-        msg = MIMEMultipart()
+        msg = MIMEMultipart("alternative")
         msg["From"] = smtp_user
         msg["To"] = recipient
         msg["Subject"] = subject
+
+        # Plain text fallback (algunos clientes lo prefieren)
+        text_fallback = (
+            "Time Control Platform - Incident Report\n\n"
+            "Please open this email in an HTML-capable client to view the full report.\n"
+        )
+
+        msg.attach(MIMEText(text_fallback, "plain"))
         msg.attach(MIMEText(body, "html"))
 
         server = smtplib.SMTP(smtp_server, smtp_port)
@@ -141,320 +149,328 @@ def generate_email_html(
     end_date,
 ):
     """
-    Genera el HTML corporativo del correo a partir de los DataFrames
-    de compliance y attendance ya filtrados por empleado.
-    Correo de ancho completo, azul corporativo #012338.
-    Tablas sin borde exterior, KPIs y Notes sin franja ni delineado.
+    Genera el HTML corporativo del correo.
+    Diseñado para renderizar bien en Outlook, Gmail, Apple Mail, etc.
+    Usa estilos INLINE en tablas (Outlook descarta <style> en <head>).
+    Sin nth-child, sin overflow:hidden en tablas, sin border-radius en tablas.
     """
 
     BLUE = "#012338"
+    ROW_ALT = "#fafbfd"
+    ROW_WHITE = "#ffffff"
+    BORDER = "#e2e8f0"
 
-    def _status_class(status):
+    def _status_bg(status):
         s = str(status).lower()
         if "insuficiente" in s or "no registró" in s or "insufficient" in s or "no time" in s or "review" in s:
-            return "status-warning"
-        return "status-success"
+            return "#fef3c7", "#92400e"
+        return "#d5f5e3", "#1e8449"
 
     def _status_badge(status):
         display = translate_status(status)
-        return f'<span class="{_status_class(status)}">{display}</span>'
+        bg, fg = _status_bg(status)
+        # Badge como tabla inline para máxima compatibilidad Outlook
+        return (
+            f'<table role="presentation" cellpadding="0" cellspacing="0" border="0" '
+            f'style="display:inline-block;background-color:{bg};border-radius:12px;">'
+            f'<tr><td style="padding:3px 10px;font-family:Segoe UI,Arial,sans-serif;'
+            f'font-size:11px;font-weight:700;color:{fg};white-space:nowrap;">{display}</td></tr>'
+            f'</table>'
+        )
 
-    compliance_rows = ""
-    for _, row in compliance_df.iterrows():
-        compliance_rows += f"""
-        <tr>
-            <td>{row['Date']}</td>
-            <td class="num">{float(row['Hours Required']):.2f}</td>
-            <td class="num">{float(row['Hours Worked']):.2f}</td>
-            <td>{_status_badge(row['Status'])}</td>
-        </tr>
+    # =========================================
+    # COMPLIANCE TABLE (inline styles, no nth-child)
+    # =========================================
+    compliance_rows_html = ""
+    for idx, (_, row) in enumerate(compliance_df.iterrows()):
+        row_bg = ROW_WHITE if idx % 2 == 0 else ROW_ALT
+        compliance_rows_html += (
+            f'<tr>'
+            f'<td style="padding:11px 14px;border-bottom:1px solid #eef2f6;'
+            f'background-color:{row_bg};font-family:Segoe UI,Arial,sans-serif;'
+            f'font-size:13px;color:#2a3a4a;">{row["Date"]}</td>'
+            f'<td align="right" style="padding:11px 14px;border-bottom:1px solid #eef2f6;'
+            f'background-color:{row_bg};font-family:Segoe UI,Arial,sans-serif;'
+            f'font-size:13px;color:#2a3a4a;">{float(row["Hours Required"]):.2f}</td>'
+            f'<td align="right" style="padding:11px 14px;border-bottom:1px solid #eef2f6;'
+            f'background-color:{row_bg};font-family:Segoe UI,Arial,sans-serif;'
+            f'font-size:13px;color:#2a3a4a;">{float(row["Hours Worked"]):.2f}</td>'
+            f'<td style="padding:11px 14px;border-bottom:1px solid #eef2f6;'
+            f'background-color:{row_bg};font-family:Segoe UI,Arial,sans-serif;'
+            f'font-size:13px;color:#2a3a4a;">{_status_badge(row["Status"])}</td>'
+            f'</tr>'
+        )
+
+    compliance_block = ""
+    if compliance_rows_html:
+        compliance_block = f"""
+        <div style="padding:18px 22px 4px 22px;">
+            <div style="font-size:13px;font-weight:700;color:{BLUE};
+                text-transform:uppercase;letter-spacing:0.6px;margin-bottom:10px;
+                font-family:Segoe UI,Arial,sans-serif;">📋 Compliance Incidents</div>
+
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+                style="width:100%;border-collapse:collapse;margin-bottom:18px;">
+                <tr>
+                    <th align="left" style="background-color:{BLUE};color:#ffffff;
+                        font-family:Segoe UI,Arial,sans-serif;font-size:11px;font-weight:600;
+                        letter-spacing:0.6px;text-transform:uppercase;padding:10px 14px;">Date</th>
+                    <th align="right" style="background-color:{BLUE};color:#ffffff;
+                        font-family:Segoe UI,Arial,sans-serif;font-size:11px;font-weight:600;
+                        letter-spacing:0.6px;text-transform:uppercase;padding:10px 14px;">Required</th>
+                    <th align="right" style="background-color:{BLUE};color:#ffffff;
+                        font-family:Segoe UI,Arial,sans-serif;font-size:11px;font-weight:600;
+                        letter-spacing:0.6px;text-transform:uppercase;padding:10px 14px;">Reported</th>
+                    <th align="left" style="background-color:{BLUE};color:#ffffff;
+                        font-family:Segoe UI,Arial,sans-serif;font-size:11px;font-weight:600;
+                        letter-spacing:0.6px;text-transform:uppercase;padding:10px 14px;">Status</th>
+                </tr>
+                {compliance_rows_html}
+            </table>
+        </div>
         """
 
-    attendance_rows = ""
-    for _, row in attendance_df.iterrows():
+    # =========================================
+    # ATTENDANCE TABLE (inline styles, no nth-child)
+    # =========================================
+    attendance_rows_html = ""
+    for idx, (_, row) in enumerate(attendance_df.iterrows()):
+        row_bg = ROW_WHITE if idx % 2 == 0 else ROW_ALT
         diff = row.get("Difference_Hours", 0)
         try:
             diff_val = float(diff) if pd.notna(diff) else 0.0
         except Exception:
             diff_val = 0.0
-        attendance_rows += f"""
-        <tr>
-            <td>{row['Date']}</td>
-            <td class="num">{float(row['Platform_Hours']):.2f}</td>
-            <td class="num">{float(row['Attendance_Hours']):.2f}</td>
-            <td class="num diff">{diff_val:.2f}</td>
-            <td>{_status_badge(row['Status'])}</td>
-        </tr>
+        attendance_rows_html += (
+            f'<tr>'
+            f'<td style="padding:11px 14px;border-bottom:1px solid #eef2f6;'
+            f'background-color:{row_bg};font-family:Segoe UI,Arial,sans-serif;'
+            f'font-size:13px;color:#2a3a4a;">{row["Date"]}</td>'
+            f'<td align="right" style="padding:11px 14px;border-bottom:1px solid #eef2f6;'
+            f'background-color:{row_bg};font-family:Segoe UI,Arial,sans-serif;'
+            f'font-size:13px;color:#2a3a4a;">{float(row["Platform_Hours"]):.2f}</td>'
+            f'<td align="right" style="padding:11px 14px;border-bottom:1px solid #eef2f6;'
+            f'background-color:{row_bg};font-family:Segoe UI,Arial,sans-serif;'
+            f'font-size:13px;color:#2a3a4a;">{float(row["Attendance_Hours"]):.2f}</td>'
+            f'<td align="right" style="padding:11px 14px;border-bottom:1px solid #eef2f6;'
+            f'background-color:{row_bg};font-family:Segoe UI,Arial,sans-serif;'
+            f'font-size:13px;font-weight:600;color:#c0392b;">{diff_val:.2f}</td>'
+            f'<td style="padding:11px 14px;border-bottom:1px solid #eef2f6;'
+            f'background-color:{row_bg};font-family:Segoe UI,Arial,sans-serif;'
+            f'font-size:13px;color:#2a3a4a;">{_status_badge(row["Status"])}</td>'
+            f'</tr>'
+        )
+
+    attendance_block = ""
+    if attendance_rows_html:
+        attendance_block = f"""
+        <div style="padding:18px 22px 4px 22px;">
+            <div style="font-size:13px;font-weight:700;color:{BLUE};
+                text-transform:uppercase;letter-spacing:0.6px;margin-bottom:10px;
+                font-family:Segoe UI,Arial,sans-serif;">🔄 Platform vs Attendance</div>
+
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+                style="width:100%;border-collapse:collapse;margin-bottom:18px;">
+                <tr>
+                    <th align="left" style="background-color:{BLUE};color:#ffffff;
+                        font-family:Segoe UI,Arial,sans-serif;font-size:11px;font-weight:600;
+                        letter-spacing:0.6px;text-transform:uppercase;padding:10px 14px;">Date</th>
+                    <th align="right" style="background-color:{BLUE};color:#ffffff;
+                        font-family:Segoe UI,Arial,sans-serif;font-size:11px;font-weight:600;
+                        letter-spacing:0.6px;text-transform:uppercase;padding:10px 14px;">Platform</th>
+                    <th align="right" style="background-color:{BLUE};color:#ffffff;
+                        font-family:Segoe UI,Arial,sans-serif;font-size:11px;font-weight:600;
+                        letter-spacing:0.6px;text-transform:uppercase;padding:10px 14px;">Attendance</th>
+                    <th align="right" style="background-color:{BLUE};color:#ffffff;
+                        font-family:Segoe UI,Arial,sans-serif;font-size:11px;font-weight:600;
+                        letter-spacing:0.6px;text-transform:uppercase;padding:10px 14px;">Difference</th>
+                    <th align="left" style="background-color:{BLUE};color:#ffffff;
+                        font-family:Segoe UI,Arial,sans-serif;font-size:11px;font-weight:600;
+                        letter-spacing:0.6px;text-transform:uppercase;padding:10px 14px;">Status</th>
+                </tr>
+                {attendance_rows_html}
+            </table>
+        </div>
         """
 
     total_incidents = len(compliance_df) + len(attendance_df)
 
-    compliance_block = ""
-    if compliance_rows:
-        compliance_block = f"""
-        <div class="sub-block">
-            <div class="sub-title">📋 Compliance Incidents</div>
-            <div class="table-wrap">
-                <table class="data-table">
-                    <thead>
-                        <tr>
-                            <th>Date</th>
-                            <th class="num">Required</th>
-                            <th class="num">Reported</th>
-                            <th>Status</th>
-                        </tr>
-                    </thead>
-                    <tbody>{compliance_rows}</tbody>
-                </table>
-            </div>
-        </div>
-        """
-
-    attendance_block = ""
-    if attendance_rows:
-        attendance_block = f"""
-        <div class="sub-block">
-            <div class="sub-title">🔄 Platform vs Attendance</div>
-            <div class="table-wrap">
-                <table class="data-table">
-                    <thead>
-                        <tr>
-                            <th>Date</th>
-                            <th class="num">Platform</th>
-                            <th class="num">Attendance</th>
-                            <th class="num">Difference</th>
-                            <th>Status</th>
-                        </tr>
-                    </thead>
-                    <tbody>{attendance_rows}</tbody>
-                </table>
-            </div>
-        </div>
-        """
-
+    # =========================================
+    # HEADER (inline, sin gradiente, sin flex)
+    # =========================================
     header_html = f"""
-    <div style="
-        background-color:{BLUE};
-        color:#ffffff;
-        padding:28px 40px;
-        font-family:'Segoe UI','Roboto','Helvetica Neue',Arial,sans-serif;
-    ">
-        <div style="
-            font-size:24px;
-            font-weight:700;
-            letter-spacing:-0.3px;
-            color:#ffffff;
-        ">
-            ⏱️ TIME CONTROL PLATFORM
-            <span style="font-weight:400; opacity:0.85;">· INCIDENT REPORT</span>
-        </div>
-
-        <div style="
-            font-size:14px;
-            opacity:0.85;
-            margin-top:6px;
-            color:#ffffff;
-        ">
-            Time Tracking Compliance Report
-        </div>
-
-        <div style="margin-top:18px; font-size:12px; color:#ffffff;">
-            <span style="display:inline-block; margin-right:28px;">
-                <span style="text-transform:uppercase; letter-spacing:0.8px; opacity:0.75; font-size:11px;">Date</span>
-                <span style="font-weight:600; font-size:13px; margin-left:6px;">{pd.Timestamp.today().strftime('%m/%d/%Y')}</span>
-            </span>
-            <span style="display:inline-block; margin-right:28px;">
-                <span style="text-transform:uppercase; letter-spacing:0.8px; opacity:0.75; font-size:11px;">Period</span>
-                <span style="font-weight:600; font-size:13px; margin-left:6px;">{start_date} — {end_date}</span>
-            </span>
-            <span style="display:inline-block;">
-                <span style="text-transform:uppercase; letter-spacing:0.8px; opacity:0.75; font-size:11px;">Responsible</span>
-                <span style="font-weight:600; font-size:13px; margin-left:6px;">{employee_name}</span>
-            </span>
-        </div>
-    </div>
-    """
-
-    # KPI cards sin franja lateral ni delineado
-    kpi_html = f"""
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="
-        width:100%;
-        background-color:#ffffff;
-        border-bottom:1px solid #e2e8f0;
-        font-family:'Segoe UI','Roboto','Helvetica Neue',Arial,sans-serif;
-    ">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+        style="width:100%;background-color:{BLUE};">
         <tr>
-            <td width="33%" style="padding:24px 12px 24px 40px;">
-                <div style="background:#f0f4f8; border-radius:6px; padding:16px 18px;">
-                    <div style="font-size:26px; font-weight:700; color:{BLUE};">{total_incidents}</div>
-                    <div style="font-size:11px; text-transform:uppercase; letter-spacing:0.8px; color:#6a7e9e; margin-top:4px; font-weight:600;">Total Incidents</div>
+            <td style="padding:28px 40px;background-color:{BLUE};
+                font-family:Segoe UI,Arial,sans-serif;color:#ffffff;">
+                <div style="font-size:24px;font-weight:700;letter-spacing:-0.3px;color:#ffffff;">
+                    ⏱️ TIME CONTROL PLATFORM
+                    <span style="font-weight:400;opacity:0.85;">· INCIDENT REPORT</span>
                 </div>
-            </td>
-            <td width="33%" style="padding:24px 12px;">
-                <div style="background:#f0f4f8; border-radius:6px; padding:16px 18px;">
-                    <div style="font-size:26px; font-weight:700; color:{BLUE};">{len(compliance_df)}</div>
-                    <div style="font-size:11px; text-transform:uppercase; letter-spacing:0.8px; color:#6a7e9e; margin-top:4px; font-weight:600;">Compliance Issues</div>
+                <div style="font-size:14px;opacity:0.85;margin-top:6px;color:#ffffff;">
+                    Time Tracking Compliance Report
                 </div>
-            </td>
-            <td width="33%" style="padding:24px 40px 24px 12px;">
-                <div style="background:#f0f4f8; border-radius:6px; padding:16px 18px;">
-                    <div style="font-size:26px; font-weight:700; color:{BLUE};">{len(attendance_df)}</div>
-                    <div style="font-size:11px; text-transform:uppercase; letter-spacing:0.8px; color:#6a7e9e; margin-top:4px; font-weight:600;">Attendance Mismatches</div>
+                <div style="margin-top:18px;font-size:12px;color:#ffffff;">
+                    <span style="display:inline-block;margin-right:28px;">
+                        <span style="text-transform:uppercase;letter-spacing:0.8px;opacity:0.75;font-size:11px;">Date</span>
+                        <span style="font-weight:600;font-size:13px;margin-left:6px;">{pd.Timestamp.today().strftime('%m/%d/%Y')}</span>
+                    </span>
+                    <span style="display:inline-block;margin-right:28px;">
+                        <span style="text-transform:uppercase;letter-spacing:0.8px;opacity:0.75;font-size:11px;">Period</span>
+                        <span style="font-weight:600;font-size:13px;margin-left:6px;">{start_date} — {end_date}</span>
+                    </span>
+                    <span style="display:inline-block;">
+                        <span style="text-transform:uppercase;letter-spacing:0.8px;opacity:0.75;font-size:11px;">Responsible</span>
+                        <span style="font-weight:600;font-size:13px;margin-left:6px;">{employee_name}</span>
+                    </span>
                 </div>
             </td>
         </tr>
     </table>
     """
 
+    # =========================================
+    # KPI CARDS (tabla 3 columnas, inline)
+    # =========================================
+    kpi_html = f"""
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+        style="width:100%;background-color:#ffffff;border-bottom:1px solid {BORDER};">
+        <tr>
+            <td width="33%" valign="top" style="padding:24px 12px 24px 40px;">
+                <div style="background:#f0f4f8;border-radius:6px;padding:16px 18px;">
+                    <div style="font-size:26px;font-weight:700;color:{BLUE};
+                        font-family:Segoe UI,Arial,sans-serif;">{total_incidents}</div>
+                    <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.8px;
+                        color:#6a7e9e;margin-top:4px;font-weight:600;
+                        font-family:Segoe UI,Arial,sans-serif;">Total Incidents</div>
+                </div>
+            </td>
+            <td width="33%" valign="top" style="padding:24px 12px;">
+                <div style="background:#f0f4f8;border-radius:6px;padding:16px 18px;">
+                    <div style="font-size:26px;font-weight:700;color:{BLUE};
+                        font-family:Segoe UI,Arial,sans-serif;">{len(compliance_df)}</div>
+                    <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.8px;
+                        color:#6a7e9e;margin-top:4px;font-weight:600;
+                        font-family:Segoe UI,Arial,sans-serif;">Compliance Issues</div>
+                </div>
+            </td>
+            <td width="33%" valign="top" style="padding:24px 40px 24px 12px;">
+                <div style="background:#f0f4f8;border-radius:6px;padding:16px 18px;">
+                    <div style="font-size:26px;font-weight:700;color:{BLUE};
+                        font-family:Segoe UI,Arial,sans-serif;">{len(attendance_df)}</div>
+                    <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.8px;
+                        color:#6a7e9e;margin-top:4px;font-weight:600;
+                        font-family:Segoe UI,Arial,sans-serif;">Attendance Mismatches</div>
+                </div>
+            </td>
+        </tr>
+    </table>
+    """
+
+    # =========================================
+    # HTML FINAL — todo en tablas inline, sin <style> para layout
+    # =========================================
     return f"""<!DOCTYPE html>
 <html>
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="x-apple-disable-message-reformatting">
     <title>Time Control Platform - Incident Report</title>
-    <style>
-        * {{ margin:0; padding:0; box-sizing:border-box; }}
-        html, body {{
-            width:100%;
-            margin:0;
-            padding:0;
-            background-color:#ffffff;
-        }}
-        body {{
-            font-family: 'Segoe UI', 'Roboto', 'Helvetica Neue', Arial, sans-serif;
-            line-height:1.5;
-            color:#1a2a3a;
-        }}
-
-        .email-wrapper {{
-            width:100%;
-            background-color:#ffffff;
-        }}
-
-        .greeting {{
-            padding:28px 40px; background:#f8fafc; border-bottom:1px solid #e2e8f0;
-        }}
-        .greeting h2 {{ font-size:20px; font-weight:600; margin-bottom:10px; }}
-        .greeting p {{ font-size:14px; color:#3f5a78; line-height:1.65; margin-bottom:8px; }}
-        .greeting .highlight {{ font-weight:600; color:#1a2a3a; }}
-
-        .employee-section {{ padding:24px 40px 8px 40px; }}
-
-        /* Sin borde exterior en la tarjeta del empleado */
-        .employee-card {{
-            border-radius:8px;
-            margin-bottom:24px; overflow:hidden; background:#ffffff;
-        }}
-
-        .sub-block {{ padding:18px 22px 4px 22px; }}
-        .sub-title {{
-            font-size:13px; font-weight:700; color:{BLUE};
-            text-transform:uppercase; letter-spacing:0.6px; margin-bottom:10px;
-        }}
-
-        /* Sin borde alrededor de las tablas */
-        .table-wrap {{
-            border-radius:6px;
-            overflow:hidden; margin-bottom:18px;
-        }}
-        .data-table {{ width:100%; border-collapse:collapse; font-size:13px; }}
-        .data-table th {{
-            background:{BLUE}; color:#ffffff; font-weight:600;
-            padding:10px 14px; text-align:left; font-size:11px;
-            letter-spacing:0.6px; text-transform:uppercase;
-        }}
-        .data-table td {{
-            padding:11px 14px; border-bottom:1px solid #eef2f6; color:#2a3a4a;
-        }}
-        .data-table tr:last-child td {{ border-bottom:none; }}
-        .data-table tr:nth-child(even) td {{ background:#fafbfd; }}
-        .data-table .num {{ text-align:right; font-variant-numeric:tabular-nums; }}
-        .data-table .diff {{ font-weight:600; color:#c0392b; }}
-
-        .status-warning {{
-            color:#92400e; background:#fef3c7; padding:3px 10px;
-            border-radius:20px; font-weight:700; display:inline-block; font-size:11px;
-        }}
-        .status-success {{
-            color:#1e8449; background:#d5f5e3; padding:3px 10px;
-            border-radius:20px; font-weight:700; display:inline-block; font-size:11px;
-        }}
-
-        /* Notes sin franja lateral ni delineado */
-        .notes-section {{
-            margin:8px 40px 28px 40px; background:#f8fafc;
-            border-radius:6px; padding:18px 22px;
-        }}
-        .notes-section strong {{
-            font-size:13px; color:#1a2a3a; text-transform:uppercase; letter-spacing:0.6px;
-        }}
-        .notes-section ul {{
-            margin:10px 0 0 18px; color:#4a6a8a; font-size:13px; line-height:1.8;
-        }}
-        .notes-section li {{ margin-bottom:4px; }}
-
-        .email-footer {{
-            background:{BLUE}; color:#ffffff; padding:22px 40px; text-align:center;
-        }}
-        .footer-text {{ font-size:12px; opacity:0.9; margin-bottom:4px; }}
-        .footer-note {{ font-size:10px; opacity:0.65; margin-top:6px; }}
-
-        @media (max-width:700px) {{
-            .greeting, .employee-section, .notes-section, .email-footer {{
-                padding-left:20px; padding-right:20px;
-            }}
-            .notes-section {{ margin-left:20px; margin-right:20px; }}
-            .data-table th, .data-table td {{ padding:8px 10px; font-size:11px; }}
-        }}
-    </style>
 </head>
-<body>
-    <div class="email-wrapper">
+<body style="margin:0;padding:0;background-color:#ffffff;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+        style="width:100%;background-color:#ffffff;">
+        <tr>
+            <td style="padding:0;">
 
-        {header_html}
+                {header_html}
 
-        <div class="greeting">
-            <h2>Hello {employee_name.split()[0] if employee_name.split() else "Team"},</h2>
-            <p>
-                As part of our continuous effort to improve time management, reporting accuracy,
-                and compliance across all tracking platforms, we are sharing the results identified
-                by the <strong>Time Control Platform</strong> for the period under review.
-            </p>
-            <p>
-                The purpose of this report is to help team members identify and correct any
-                time-tracking inconsistencies within <strong>24 hours</strong>, ensuring accurate
-                operational reporting and compliance with company standards.
-            </p>
-            <p class="highlight">
-                If corrections have already been completed, please disregard the corresponding observations.
-            </p>
-        </div>
+                <!-- GREETING -->
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+                    style="width:100%;background-color:#f8fafc;border-bottom:1px solid {BORDER};">
+                    <tr>
+                        <td style="padding:28px 40px;font-family:Segoe UI,Arial,sans-serif;">
+                            <h2 style="font-size:20px;font-weight:600;margin:0 0 10px 0;color:#1a2a3a;">
+                                Hello {employee_name.split()[0] if employee_name.split() else "Team"},
+                            </h2>
+                            <p style="font-size:14px;color:#3f5a78;line-height:1.65;margin:0 0 8px 0;">
+                                As part of our continuous effort to improve time management, reporting accuracy,
+                                and compliance across all tracking platforms, we are sharing the results identified
+                                by the <strong>Time Control Platform</strong> for the period under review.
+                            </p>
+                            <p style="font-size:14px;color:#3f5a78;line-height:1.65;margin:0 0 8px 0;">
+                                The purpose of this report is to help team members identify and correct any
+                                time-tracking inconsistencies within <strong>24 hours</strong>, ensuring accurate
+                                operational reporting and compliance with company standards.
+                            </p>
+                            <p style="font-size:14px;color:#1a2a3a;line-height:1.65;margin:0;font-weight:600;">
+                                If corrections have already been completed, please disregard the corresponding observations.
+                            </p>
+                        </td>
+                    </tr>
+                </table>
 
-        {kpi_html}
+                {kpi_html}
 
-        <div class="employee-section">
-            <div class="employee-card">
-                {compliance_block}
-                {attendance_block}
-            </div>
-        </div>
+                <!-- TABLES SECTION -->
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+                    style="width:100%;background-color:#ffffff;">
+                    <tr>
+                        <td style="padding:24px 40px 8px 40px;">
+                            {compliance_block}
+                            {attendance_block}
+                        </td>
+                    </tr>
+                </table>
 
-        <div class="notes-section">
-            <strong>📌 Notes</strong>
-            <ul>
-                <li>Employees not listed in this report are considered <strong>fully compliant</strong> for the evaluated period.</li>
-                <li>Approved novelties, scheduled holidays, vacations, and authorized exceptions are <strong>automatically considered</strong> by the system when calculating compliance.</li>
-                <li>This report is generated automatically by the <strong>Time Control Platform</strong>.</li>
-            </ul>
-        </div>
+                <!-- NOTES -->
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+                    style="width:100%;background-color:#ffffff;">
+                    <tr>
+                        <td style="padding:8px 40px 28px 40px;">
+                            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+                                style="width:100%;background-color:#f8fafc;border-radius:6px;">
+                                <tr>
+                                    <td style="padding:18px 22px;font-family:Segoe UI,Arial,sans-serif;">
+                                        <div style="font-size:13px;color:#1a2a3a;text-transform:uppercase;
+                                            letter-spacing:0.6px;font-weight:700;">📌 Notes</div>
+                                        <ul style="margin:10px 0 0 18px;color:#4a6a8a;font-size:13px;line-height:1.8;">
+                                            <li style="margin-bottom:4px;">Employees not listed in this report are considered <strong>fully compliant</strong> for the evaluated period.</li>
+                                            <li style="margin-bottom:4px;">Approved novelties, scheduled holidays, vacations, and authorized exceptions are <strong>automatically considered</strong> by the system when calculating compliance.</li>
+                                            <li style="margin-bottom:4px;">This report is generated automatically by the <strong>Time Control Platform</strong>.</li>
+                                        </ul>
+                                    </td>
+                                </tr>
+                            </table>
+                        </td>
+                    </tr>
+                </table>
 
-        <div class="email-footer">
-            <div class="footer-text">Time Control Platform · This report has been automatically generated</div>
-            <div class="footer-text">Quality Control & Efficiency · Community Law Group</div>
-            <div class="footer-note">© {pd.Timestamp.today().year} Community Law Group · All rights reserved</div>
-        </div>
+                <!-- FOOTER -->
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+                    style="width:100%;background-color:{BLUE};">
+                    <tr>
+                        <td style="padding:22px 40px;text-align:center;background-color:{BLUE};
+                            font-family:Segoe UI,Arial,sans-serif;color:#ffffff;">
+                            <div style="font-size:12px;opacity:0.9;margin-bottom:4px;">
+                                Time Control Platform · This report has been automatically generated
+                            </div>
+                            <div style="font-size:12px;opacity:0.9;margin-bottom:4px;">
+                                Quality Control &amp; Efficiency · Community Law Group
+                            </div>
+                            <div style="font-size:10px;opacity:0.65;margin-top:6px;">
+                                © {pd.Timestamp.today().year} Community Law Group · All rights reserved
+                            </div>
+                        </td>
+                    </tr>
+                </table>
 
-    </div>
+            </td>
+        </tr>
+    </table>
 </body>
 </html>
 """
