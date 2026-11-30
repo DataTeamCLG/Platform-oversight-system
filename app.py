@@ -23,6 +23,39 @@ MINIMUM_DAILY_HOURS = 8
 
 
 # ==================================================
+# TRANSLATIONS (display only, internal values unchanged)
+# ==================================================
+
+STATUS_DISPLAY_MAP = {
+    "✅ Cumple": "✅ Compliant",
+    "❌ No registró tiempo": "❌ No time logged",
+    "❌ Horas insuficientes": "❌ Insufficient hours",
+    "🟣 Prestación de servicio": "🟣 Service contract",
+    "✅ Match": "✅ Match",
+    "🚨 Review": "🚨 Review",
+}
+
+NOVELTY_PREFIX_DISPLAY = "🟡 "
+
+
+def translate_status(value):
+    """Translate internal status strings to English for display."""
+    if pd.isna(value):
+        return value
+    s = str(value)
+    if s in STATUS_DISPLAY_MAP:
+        return STATUS_DISPLAY_MAP[s]
+    if s.startswith("🟡 "):
+        # Novelty status: keep emoji, translate prefix if needed
+        return s  # novelty names come from HR data, leave as-is
+    return s
+
+
+def translate_status_series(series):
+    return series.astype(str).map(translate_status)
+
+
+# ==================================================
 # FUNCTIONS
 # ==================================================
 
@@ -119,6 +152,7 @@ def generate_email_html(
     Genera el HTML corporativo del correo a partir de los DataFrames
     de compliance y attendance ya filtrados por empleado.
     Correo de ancho completo (no card centrada), azul corporativo #012338.
+    Todos los textos visibles en inglés corporativo.
     """
 
     BLUE = "#012338"
@@ -126,12 +160,13 @@ def generate_email_html(
     # -------- Helpers internos --------
     def _status_class(status):
         s = str(status).lower()
-        if "insuficiente" in s or "no registró" in s or "review" in s:
+        if "insuficiente" in s or "no registró" in s or "insufficient" in s or "no time" in s or "review" in s:
             return "status-warning"
         return "status-success"
 
     def _status_badge(status):
-        return f'<span class="{_status_class(status)}">{status}</span>'
+        display = translate_status(status)
+        return f'<span class="{_status_class(status)}">{display}</span>'
 
     # -------- Compliance rows --------
     compliance_rows = ""
@@ -850,7 +885,7 @@ def process_files(
         .apply(lambda dates: ", ".join(d.strftime("%m/%d") for d in dates))
     )
 
-    compliance_summary["Failed_Dates"] = compliance_summary["User"].map(failed_dates).fillna("Ninguna")
+    compliance_summary["Failed_Dates"] = compliance_summary["User"].map(failed_dates).fillna("None")
 
     return daily_report, detail_report, users_summary, compliance_engine, compliance_summary, employee_info, user_map
 
@@ -871,8 +906,8 @@ st.sidebar.header("Upload Files")
 
 resources_file = st.sidebar.file_uploader("Power BI Resources", type=["xlsx"])
 toggl_file = st.sidebar.file_uploader("Toggl File", type=["xlsx"])
-novelties_file = st.sidebar.file_uploader("Novedades RRHH", type=["xlsx"])
-clg_novelties_file = st.sidebar.file_uploader("Novedades CLG", type=["xlsx"])
+novelties_file = st.sidebar.file_uploader("HR Novelties", type=["xlsx"])
+clg_novelties_file = st.sidebar.file_uploader("CLG Novelties", type=["xlsx"])
 camplegal_file = st.sidebar.file_uploader("Camp Legal", type=["xlsx"])
 smokeball_file = st.sidebar.file_uploader("Smokeball", type=["xlsx"])
 attendance_file = st.sidebar.file_uploader("ADP & UAttend", type=["xlsx"])
@@ -1099,7 +1134,7 @@ if (
     c1, c2, c3, c4, c5 = st.columns(5)
     c1.metric("👥 Users", total_users)
     c2.metric("✅ Compliant Days", compliant_days)
-    c3.metric("❌ Non Compliant Days", non_compliant_days)
+    c3.metric("❌ Non-Compliant Days", non_compliant_days)
     c4.metric("🟡 Justified", justified_days)
     c5.metric("⏱️ Total Hours", total_hours)
 
@@ -1190,36 +1225,49 @@ if (
 
         compliance_filter = st.selectbox(
             "Compliance Status",
-            ["All", "✅ Cumple", "❌ No registró tiempo", "❌ Horas insuficientes"],
+            [
+                "All",
+                "✅ Compliant",
+                "❌ No time logged",
+                "❌ Insufficient hours",
+            ],
         )
+
+        # Map display back to internal value for filtering
+        compliance_filter_internal = {
+            "✅ Compliant": "✅ Cumple",
+            "❌ No time logged": "❌ No registró tiempo",
+            "❌ Insufficient hours": "❌ Horas insuficientes",
+        }.get(compliance_filter, compliance_filter)
 
         compliance_users = sorted(compliance_engine["User"].dropna().unique().tolist())
         selected_compliance_user = st.selectbox("Search User", ["All Users"] + compliance_users)
 
         engine = compliance_engine.copy()
-        if compliance_filter != "All":
-            engine = engine[engine["Status"] == compliance_filter]
+        if compliance_filter_internal != "All":
+            engine = engine[engine["Status"] == compliance_filter_internal]
         if selected_compliance_user != "All Users":
             engine = engine[engine["User"] == selected_compliance_user]
 
+        engine_display = engine[["Date", "User", "Hours Worked", "Novelty", "Status"]].copy()
+        engine_display["Status"] = translate_status_series(engine_display["Status"])
+
         st.dataframe(
-            engine[["Date", "User", "Hours Worked", "Novelty", "Status"]],
+            engine_display,
             use_container_width=True,
         )
 
         st.markdown("---")
 
-        st.subheader("🚨 Non Compliant Records")
+        st.subheader("🚨 Non-Compliant Records")
+
+        non_compliance_display = non_compliance[
+            ["Date", "User", "Hours Worked", "Status"]
+        ].copy()
+        non_compliance_display["Status"] = translate_status_series(non_compliance_display["Status"])
 
         st.dataframe(
-            non_compliance[
-                [
-                    "Date",
-                    "User",
-                    "Hours Worked",
-                    "Status",
-                ]
-            ],
+            non_compliance_display,
             use_container_width=True,
         )
 
@@ -1303,12 +1351,12 @@ if (
                         ">
                             <b>{icon} {row['User']}</b><br><br>
                             ⏱️ {row['Total_Hours']:.2f} hrs<br>
-                            📅 {int(row['Days_Evaluated'])} días<br>
+                            📅 {int(row['Days_Evaluated'])} days<br>
                             ✅ {int(row['Compliant_Days'])}<br>
                             ❌ {int(row['Non_Compliant_Days'])}<br>
                             🟡 {int(row['Justified_Days'])}<br>
                             <hr>
-                            <b>Incidencias:</b><br>
+                            <b>Incidents:</b><br>
                             {row['Failed_Dates']}
                         </div>
                         """,
@@ -1343,23 +1391,26 @@ if (
                     attendance_view["User"] == selected_attendance_user
                 ]
 
+            attendance_view_display = attendance_view[
+                [
+                    "Date",
+                    "User",
+                    "Attendance_Hours",
+                    "Platform_Hours",
+                    "Difference_Hours",
+                    "Difference_Pct",
+                    "Status",
+                    "Justified",
+                ]
+            ].copy()
+            attendance_view_display["Status"] = translate_status_series(attendance_view_display["Status"])
+
             st.dataframe(
-                attendance_view[
-                    [
-                        "Date",
-                        "User",
-                        "Attendance_Hours",
-                        "Platform_Hours",
-                        "Difference_Hours",
-                        "Difference_Pct",
-                        "Status",
-                        "Justified",
-                    ]
-                ],
+                attendance_view_display,
                 use_container_width=True,
             )
         else:
-            st.info("Upload ADP & UAttend file to enable comparison.")
+            st.info("Upload the ADP & UAttend file to enable comparison.")
 
     # =====================================
     # TAB 6 - NOTIFICATIONS CENTER
@@ -1430,9 +1481,9 @@ if (
             ].copy()
 
             if test_mode:
-                subject = "[TEST] Time Control Platform - Non Compliance Alert"
+                subject = "[TEST] Time Control Platform - Non-Compliance Alert"
             else:
-                subject = "Time Control Platform - Non Compliance Alert"
+                subject = "Time Control Platform - Non-Compliance Alert"
 
             # =====================================
             # GENERAR CUERPO CORPORATIVO
