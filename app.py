@@ -144,7 +144,7 @@ def generate_email_html(
     Genera el HTML corporativo del correo a partir de los DataFrames
     de compliance y attendance ya filtrados por empleado.
     Correo de ancho completo, azul corporativo #012338.
-    KPI cards y Notes sin franja lateral ni delineado.
+    Tablas sin borde exterior, KPIs y Notes sin franja ni delineado.
     """
 
     BLUE = "#012338"
@@ -275,7 +275,7 @@ def generate_email_html(
     </div>
     """
 
-    # KPI cards SIN franja lateral ni delineado
+    # KPI cards sin franja lateral ni delineado
     kpi_html = f"""
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="
         width:100%;
@@ -339,8 +339,10 @@ def generate_email_html(
         .greeting .highlight {{ font-weight:600; color:#1a2a3a; }}
 
         .employee-section {{ padding:24px 40px 8px 40px; }}
+
+        /* Sin borde exterior en la tarjeta del empleado */
         .employee-card {{
-            border:1px solid #e2e8f0; border-radius:8px;
+            border-radius:8px;
             margin-bottom:24px; overflow:hidden; background:#ffffff;
         }}
 
@@ -350,8 +352,9 @@ def generate_email_html(
             text-transform:uppercase; letter-spacing:0.6px; margin-bottom:10px;
         }}
 
+        /* Sin borde alrededor de las tablas */
         .table-wrap {{
-            border:1px solid #e2e8f0; border-radius:6px;
+            border-radius:6px;
             overflow:hidden; margin-bottom:18px;
         }}
         .data-table {{ width:100%; border-collapse:collapse; font-size:13px; }}
@@ -377,7 +380,7 @@ def generate_email_html(
             border-radius:20px; font-weight:700; display:inline-block; font-size:11px;
         }}
 
-        /* Notes SIN franja lateral ni delineado */
+        /* Notes sin franja lateral ni delineado */
         .notes-section {{
             margin:8px 40px 28px 40px; background:#f8fafc;
             border-radius:6px; padding:18px 22px;
