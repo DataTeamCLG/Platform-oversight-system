@@ -35,18 +35,13 @@ STATUS_DISPLAY_MAP = {
     "🚨 Review": "🚨 Review",
 }
 
-NOVELTY_PREFIX_DISPLAY = "🟡 "
-
 
 def translate_status(value):
-    """Translate internal status strings to English for display."""
     if pd.isna(value):
         return value
     s = str(value)
     if s in STATUS_DISPLAY_MAP:
         return STATUS_DISPLAY_MAP[s]
-    if s.startswith("🟡 "):
-        return s
     return s
 
 
@@ -67,11 +62,9 @@ def send_test_email(recipient, subject, body):
         smtp_password = st.secrets["SMTP_PASSWORD"]
 
         msg = MIMEMultipart()
-
         msg["From"] = smtp_user
         msg["To"] = recipient
         msg["Subject"] = subject
-
         msg.attach(MIMEText(body, "html"))
 
         server = smtplib.SMTP(smtp_server, smtp_port)
@@ -150,13 +143,12 @@ def generate_email_html(
     """
     Genera el HTML corporativo del correo a partir de los DataFrames
     de compliance y attendance ya filtrados por empleado.
-    Correo de ancho completo (no card centrada), azul corporativo #012338.
-    Todos los textos visibles en inglés corporativo.
+    Correo de ancho completo, azul corporativo #012338.
+    KPI cards y Notes sin franja lateral ni delineado.
     """
 
     BLUE = "#012338"
 
-    # -------- Helpers internos --------
     def _status_class(status):
         s = str(status).lower()
         if "insuficiente" in s or "no registró" in s or "insufficient" in s or "no time" in s or "review" in s:
@@ -167,7 +159,6 @@ def generate_email_html(
         display = translate_status(status)
         return f'<span class="{_status_class(status)}">{display}</span>'
 
-    # -------- Compliance rows --------
     compliance_rows = ""
     for _, row in compliance_df.iterrows():
         compliance_rows += f"""
@@ -179,7 +170,6 @@ def generate_email_html(
         </tr>
         """
 
-    # -------- Attendance rows --------
     attendance_rows = ""
     for _, row in attendance_df.iterrows():
         diff = row.get("Difference_Hours", 0)
@@ -197,7 +187,6 @@ def generate_email_html(
         </tr>
         """
 
-    # -------- KPIs --------
     total_incidents = len(compliance_df) + len(attendance_df)
 
     compliance_block = ""
@@ -243,7 +232,6 @@ def generate_email_html(
         </div>
         """
 
-    # -------- Header full-width --------
     header_html = f"""
     <div style="
         background-color:{BLUE};
@@ -287,7 +275,7 @@ def generate_email_html(
     </div>
     """
 
-    # -------- KPI cards en tabla (full-width, fila horizontal) --------
+    # KPI cards SIN franja lateral ni delineado
     kpi_html = f"""
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="
         width:100%;
@@ -297,37 +285,19 @@ def generate_email_html(
     ">
         <tr>
             <td width="33%" style="padding:24px 12px 24px 40px;">
-                <div style="
-                    background:#f0f4f8;
-                    border:1px solid #dbe3ee;
-                    border-left:4px solid {BLUE};
-                    border-radius:6px;
-                    padding:16px 18px;
-                ">
+                <div style="background:#f0f4f8; border-radius:6px; padding:16px 18px;">
                     <div style="font-size:26px; font-weight:700; color:{BLUE};">{total_incidents}</div>
                     <div style="font-size:11px; text-transform:uppercase; letter-spacing:0.8px; color:#6a7e9e; margin-top:4px; font-weight:600;">Total Incidents</div>
                 </div>
             </td>
             <td width="33%" style="padding:24px 12px;">
-                <div style="
-                    background:#f0f4f8;
-                    border:1px solid #dbe3ee;
-                    border-left:4px solid {BLUE};
-                    border-radius:6px;
-                    padding:16px 18px;
-                ">
+                <div style="background:#f0f4f8; border-radius:6px; padding:16px 18px;">
                     <div style="font-size:26px; font-weight:700; color:{BLUE};">{len(compliance_df)}</div>
                     <div style="font-size:11px; text-transform:uppercase; letter-spacing:0.8px; color:#6a7e9e; margin-top:4px; font-weight:600;">Compliance Issues</div>
                 </div>
             </td>
             <td width="33%" style="padding:24px 40px 24px 12px;">
-                <div style="
-                    background:#f0f4f8;
-                    border:1px solid #dbe3ee;
-                    border-left:4px solid {BLUE};
-                    border-radius:6px;
-                    padding:16px 18px;
-                ">
+                <div style="background:#f0f4f8; border-radius:6px; padding:16px 18px;">
                     <div style="font-size:26px; font-weight:700; color:{BLUE};">{len(attendance_df)}</div>
                     <div style="font-size:11px; text-transform:uppercase; letter-spacing:0.8px; color:#6a7e9e; margin-top:4px; font-weight:600;">Attendance Mismatches</div>
                 </div>
@@ -336,7 +306,6 @@ def generate_email_html(
     </table>
     """
 
-    # -------- HTML final (full-width email) --------
     return f"""<!DOCTYPE html>
 <html>
 <head>
@@ -408,9 +377,10 @@ def generate_email_html(
             border-radius:20px; font-weight:700; display:inline-block; font-size:11px;
         }}
 
+        /* Notes SIN franja lateral ni delineado */
         .notes-section {{
             margin:8px 40px 28px 40px; background:#f8fafc;
-            border-left:4px solid {BLUE}; border-radius:6px; padding:18px 22px;
+            border-radius:6px; padding:18px 22px;
         }}
         .notes-section strong {{
             font-size:13px; color:#1a2a3a; text-transform:uppercase; letter-spacing:0.6px;
@@ -498,10 +468,6 @@ def process_files(
     start_date,
     end_date,
 ):
-    # =========================================
-    # READ FILES
-    # =========================================
-
     df_toggl = pd.read_excel(toggl_file, sheet_name="DataBaseToggl", engine="openpyxl")
     df_camplegal = pd.read_excel(camplegal_file, sheet_name="Time entries", engine="openpyxl")
     df_smokeball = pd.read_excel(smokeball_file, sheet_name="Entries", engine="openpyxl")
@@ -511,18 +477,10 @@ def process_files(
     df_special_days = pd.read_excel(novelties_file, sheet_name="Novedades 2", engine="openpyxl")
     df_clg_special_days = pd.read_excel(clg_novelties_file, sheet_name="Novedades 2", engine="openpyxl")
 
-    # =========================================
-    # PARSE NOVELTIES
-    # =========================================
-
     df_novelties["Fecha Inicio"] = pd.to_datetime(df_novelties["Fecha Inicio"], errors="coerce")
     df_novelties["Fecha Fin"] = pd.to_datetime(df_novelties["Fecha Fin"], errors="coerce")
     df_clg_novelties["Fecha Inicio"] = pd.to_datetime(df_clg_novelties["Fecha Inicio"], errors="coerce")
     df_clg_novelties["Fecha Fin"] = pd.to_datetime(df_clg_novelties["Fecha Fin"], errors="coerce")
-
-    # =========================================
-    # PARSE SPECIAL DAYS
-    # =========================================
 
     df_special_days["Fecha"] = pd.to_datetime(df_special_days["Fecha"], errors="coerce")
     df_clg_special_days["Fecha"] = pd.to_datetime(df_clg_special_days["Fecha"], errors="coerce")
@@ -535,15 +493,7 @@ def process_files(
 
     df_clg_novelties["PERSONA_NORMALIZADA"] = df_clg_novelties["Persona"].astype(str).apply(normalize_name)
 
-    # =========================================
-    # USER MAP
-    # =========================================
-
     user_map = build_user_mapping(df_names)
-
-    # =========================================
-    # NORMALIZE USERS
-    # =========================================
 
     df_toggl["NORMALIZED_MEMBER"] = df_toggl["Member"].astype(str).apply(normalize_name)
     df_toggl["USER_CORRECT"] = df_toggl["NORMALIZED_MEMBER"].map(user_map).fillna(df_toggl["Member"])
@@ -554,41 +504,20 @@ def process_files(
     df_smokeball["NORMALIZED_MEMBER"] = df_smokeball["Name"].astype(str).apply(normalize_name)
     df_smokeball["USER_CORRECT"] = df_smokeball["NORMALIZED_MEMBER"].map(user_map).fillna(df_smokeball["Name"])
 
-    # =========================================
-    # DATE
-    # =========================================
-
     df_toggl["Date1"] = pd.to_datetime(df_toggl["Date1"], errors="coerce")
     df_camplegal["Date1"] = pd.to_datetime(df_camplegal["Date"], errors="coerce")
     df_smokeball["Date1"] = pd.to_datetime(df_smokeball["Date"], errors="coerce")
 
-    # =========================================
-    # FILTER DATES
-    # =========================================
-
     start_dt = pd.to_datetime(start_date)
-
-    end_dt = (
-        pd.to_datetime(end_date)
-        + pd.Timedelta(days=1)
-        - pd.Timedelta(seconds=1)
-    )
+    end_dt = (pd.to_datetime(end_date) + pd.Timedelta(days=1) - pd.Timedelta(seconds=1))
 
     df_toggl = df_toggl[(df_toggl["Date1"] >= start_dt) & (df_toggl["Date1"] <= end_dt)]
     df_camplegal = df_camplegal[(df_camplegal["Date1"] >= start_dt) & (df_camplegal["Date1"] <= end_dt)]
     df_smokeball = df_smokeball[(df_smokeball["Date1"] >= start_dt) & (df_smokeball["Date1"] <= end_dt)]
 
-    # =========================================
-    # HOURS
-    # =========================================
-
     df_toggl["Hours"] = df_toggl["Duration"].apply(convert_duration_to_hours)
     df_camplegal["Hours"] = pd.to_numeric(df_camplegal["Hours Spent"], errors="coerce").fillna(0)
     df_smokeball["Hours"] = pd.to_numeric(df_smokeball["Hours"], errors="coerce").fillna(0)
-
-    # =========================================
-    # STANDARDIZE COLUMNS
-    # =========================================
 
     df_toggl["Activity"] = df_toggl["Project (Activity)"]
     df_toggl["Source"] = "Toggl"
@@ -599,26 +528,11 @@ def process_files(
     df_smokeball["Activity"] = df_smokeball["Subject"].astype(str)
     df_smokeball["Source"] = "Smokeball"
 
-    # =========================================
-    # SELECT COLUMNS
-    # =========================================
-
     df_toggl_std = df_toggl[["Date1", "USER_CORRECT", "Hours", "Activity", "Source"]].copy()
     df_camplegal_std = df_camplegal[["Date1", "USER_CORRECT", "Hours", "Activity", "Source"]].copy()
     df_smokeball_std = df_smokeball[["Date1", "USER_CORRECT", "Hours", "Activity", "Source"]].copy()
 
-    # =========================================
-    # CONCATENATE
-    # =========================================
-
-    df_all_time = pd.concat(
-        [df_toggl_std, df_camplegal_std, df_smokeball_std],
-        ignore_index=True,
-    )
-
-    # =========================================
-    # DAILY REPORT
-    # =========================================
+    df_all_time = pd.concat([df_toggl_std, df_camplegal_std, df_smokeball_std], ignore_index=True)
 
     df_all_time["Work_Date"] = pd.to_datetime(df_all_time["Date1"]).dt.floor("D")
 
@@ -631,10 +545,6 @@ def process_files(
     daily_report["Total_Hours"] = daily_report["Total_Hours"].round(2)
     daily_report["Status"] = "See Compliance Engine"
 
-    # =========================================
-    # EMPLOYEE INFO
-    # =========================================
-
     employee_info = (
         df_names[["NAME CORRECT", "COMPANY", "DEPARTMENT", "TEAM", "EMAIL", "COPY_EMAIL_SB", "COPY_EMAIL_TG", "COPY_EMAIL_CL"]]
         .drop_duplicates(subset=["NAME CORRECT"])
@@ -646,10 +556,6 @@ def process_files(
         right_on="NAME CORRECT",
         how="left",
     )
-
-    # =========================================
-    # USER SUMMARY
-    # =========================================
 
     users_summary = (
         df_all_time
@@ -669,15 +575,7 @@ def process_files(
 
     users_summary = users_summary.sort_values("Total_Hours", ascending=False)
 
-    # =========================================
-    # DETAIL REPORT
-    # =========================================
-
     detail_report = df_all_time.copy()
-
-    # =========================================
-    # COMPLIANCE ENGINE
-    # =========================================
 
     active_users = df_names[
         df_names["USER STATUS"].astype(str).str.upper().eq("ACTIVE")
@@ -687,7 +585,6 @@ def process_files(
     contract_map = dict(zip(df_names["NAME CORRECT"], df_names["TYPE OF CONTRACT"]))
 
     all_dates = pd.date_range(start=start_date, end=end_date, freq="D")
-
     compliance_records = []
 
     for current_day in all_dates:
@@ -700,7 +597,6 @@ def process_files(
             required_hours = 0
             holiday_assignments = pd.DataFrame()
 
-            # VERIFICAR SI EL USUARIO ESTÁ EN FESTIVO (NO TRABAJA)
             holiday_user = df_special_days[
                 (df_special_days["PERSONA_NORMALIZADA"] == normalized_user)
                 & (df_special_days["TIPO_NORMALIZADO"] == "FESTIVO")
@@ -710,7 +606,6 @@ def process_files(
             if len(holiday_user) > 0:
                 continue
 
-            # VERIFICAR DÍA FESTIVO (PARA TODOS)
             holiday_assignments = df_special_days[
                 (df_special_days["PERSONA_NORMALIZADA"] == "TODOS")
                 & (df_special_days["TIPO_NORMALIZADO"] == "FESTIVO")
@@ -730,11 +625,8 @@ def process_files(
                 else:
                     required_hours = 0
             else:
-                # LUNES A VIERNES
                 if weekday <= 4:
                     required_hours = 8
-
-                # SÁBADOS
                 elif weekday == 5:
                     if user_company == "MAX":
                         saturday_user = df_special_days[
@@ -745,7 +637,6 @@ def process_files(
                             required_hours = 4
                         else:
                             required_hours = 0
-
                     elif user_company == "CLG":
                         clg_saturday_user = df_clg_special_days[
                             (df_clg_special_days["PERSONA_NORMALIZADA"] == normalized_user)
@@ -758,19 +649,14 @@ def process_files(
                             required_hours = 0
                     else:
                         required_hours = 0
-
-                # DOMINGOS
                 else:
                     required_hours = 0
 
-            # PRESTACIÓN DE SERVICIO
             is_service_contract = "PRESTACION" in user_contract
 
-            # SI NO HAY HORAS REQUERIDAS, SALTAR
             if required_hours == 0:
                 continue
 
-            # OBTENER HORAS TRABAJADAS
             day_record = daily_report[
                 (daily_report["USER_CORRECT"] == user)
                 & (daily_report["Work_Date"].dt.date == current_day.date())
@@ -780,7 +666,6 @@ def process_files(
             if len(day_record) > 0:
                 worked_hours = float(day_record["Total_Hours"].sum())
 
-            # OBTENER NOVEDAD
             novelty = get_novelty_status(user, current_day, df_novelties)
 
             if novelty is None and user_company == "CLG":
@@ -792,7 +677,6 @@ def process_files(
                 if len(clg_novelty) > 0:
                     novelty = str(clg_novelty.iloc[0]["Tipo de Novedad"])
 
-            # LÓGICA DE STATUS
             if is_service_contract:
                 status = "🟣 Prestación de servicio"
             elif novelty is not None:
@@ -949,10 +833,6 @@ if (
         end_date,
     )
 
-    # =========================================
-    # ATTENDANCE COMPARISON
-    # =========================================
-
     attendance_comparison = pd.DataFrame()
     justified_records = pd.DataFrame()
 
@@ -972,10 +852,7 @@ if (
 
     attendance_all = attendance_all[
         (attendance_all["Date"] >= pd.to_datetime(start_date))
-        & (
-            attendance_all["Date"]
-            <= (pd.to_datetime(end_date) + pd.Timedelta(days=1) - pd.Timedelta(seconds=1))
-        )
+        & (attendance_all["Date"] <= (pd.to_datetime(end_date) + pd.Timedelta(days=1) - pd.Timedelta(seconds=1)))
     ]
 
     platform_hours = daily_report[["Work_Date", "USER_CORRECT", "Total_Hours"]].copy()
@@ -1026,18 +903,10 @@ if (
 
     justified_records = justified_records[["Date", "User", "Status", "Hours Worked"]].drop_duplicates()
     justified_records["Date"] = pd.to_datetime(justified_records["Date"], errors="coerce").dt.floor("D")
-    justified_records["USER_KEY"] = (
-        justified_records["User"]
-        .astype(str)
-        .apply(normalize_name)
-    )
+    justified_records["USER_KEY"] = justified_records["User"].astype(str).apply(normalize_name)
 
     attendance_comparison["Date"] = pd.to_datetime(attendance_comparison["Date"], errors="coerce").dt.floor("D")
-    attendance_comparison["USER_KEY"] = (
-        attendance_comparison["User"]
-        .astype(str)
-        .apply(normalize_name)
-    )
+    attendance_comparison["USER_KEY"] = attendance_comparison["User"].astype(str).apply(normalize_name)
 
     attendance_comparison = attendance_comparison.merge(
         justified_records.assign(Justified="YES"),
@@ -1072,7 +941,6 @@ if (
 
     attendance_comparison.drop(columns=["Justified_RRHH"], inplace=True, errors="ignore")
 
-    # Justified records sin horas de attendance
     attendance_justified = justified_records.copy()
     attendance_justified["Attendance_Hours"] = np.nan
     attendance_justified["Platform_Hours"] = attendance_justified["Hours Worked"]
@@ -1080,29 +948,13 @@ if (
     attendance_justified["Difference_Pct"] = np.nan
     attendance_justified["Justified"] = "YES"
 
-    attendance_justified.drop(
-        columns=["Hours Worked"],
-        inplace=True,
-        errors="ignore",
-    )
+    attendance_justified.drop(columns=["Hours Worked"], inplace=True, errors="ignore")
 
     attendance_justified = attendance_justified[
-        [
-            "Date",
-            "User",
-            "Attendance_Hours",
-            "Platform_Hours",
-            "Difference_Hours",
-            "Difference_Pct",
-            "Status",
-            "Justified",
-        ]
+        ["Date", "User", "Attendance_Hours", "Platform_Hours", "Difference_Hours", "Difference_Pct", "Status", "Justified"]
     ]
 
-    attendance_comparison = pd.concat(
-        [attendance_comparison, attendance_justified],
-        ignore_index=True,
-    )
+    attendance_comparison = pd.concat([attendance_comparison, attendance_justified], ignore_index=True)
 
     attendance_comparison = (
         attendance_comparison
@@ -1110,24 +962,16 @@ if (
         .drop_duplicates(subset=["Date", "User"], keep="last")
     )
 
-    # =========================================
-    # CÁLCULO DE MÉTRICAS
-    # =========================================
-
     total_users = users_summary["USER_CORRECT"].nunique()
-
     compliant_days = len(compliance_engine[compliance_engine["Status"] == "✅ Cumple"])
-
     non_compliant_days = len(
         compliance_engine[
             compliance_engine["Status"].isin(["❌ No registró tiempo", "❌ Horas insuficientes"])
         ]
     )
-
     justified_days = len(
         compliance_engine[compliance_engine["Status"].astype(str).str.startswith("🟡")]
     )
-
     total_hours = round(users_summary["Total_Hours"].sum(), 2)
 
     c1, c2, c3, c4, c5 = st.columns(5)
@@ -1137,14 +981,8 @@ if (
     c4.metric("🟡 Justified", justified_days)
     c5.metric("⏱️ Total Hours", total_hours)
 
-    # =====================================
-    # NON COMPLIANCE
-    # =====================================
-
     non_compliance = compliance_engine[
-        compliance_engine["Status"].isin(
-            ["❌ No registró tiempo", "❌ Horas insuficientes"]
-        )
+        compliance_engine["Status"].isin(["❌ No registró tiempo", "❌ Horas insuficientes"])
     ]
 
     attendance_issues = attendance_comparison[
@@ -1180,10 +1018,6 @@ if (
         else:
             source_map[user] = "Unknown"
 
-    # =====================================
-    # NOTIFICATION QUEUE
-    # =====================================
-
     notification_queue = (
         all_incidents
         .groupby("User")
@@ -1200,10 +1034,6 @@ if (
         how="left",
     )
 
-    # =====================================
-    # TABS
-    # =====================================
-
     tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(
         [
             "🚨 Compliance Engine",
@@ -1215,21 +1045,12 @@ if (
         ]
     )
 
-    # =====================================
-    # TAB 1 - COMPLIANCE ENGINE
-    # =====================================
-
     with tab1:
         st.subheader("Compliance Engine")
 
         compliance_filter = st.selectbox(
             "Compliance Status",
-            [
-                "All",
-                "✅ Compliant",
-                "❌ No time logged",
-                "❌ Insufficient hours",
-            ],
+            ["All", "✅ Compliant", "❌ No time logged", "❌ Insufficient hours"],
         )
 
         compliance_filter_internal = {
@@ -1250,28 +1071,16 @@ if (
         engine_display = engine[["Date", "User", "Hours Worked", "Novelty", "Status"]].copy()
         engine_display["Status"] = translate_status_series(engine_display["Status"])
 
-        st.dataframe(
-            engine_display,
-            use_container_width=True,
-        )
+        st.dataframe(engine_display, use_container_width=True)
 
         st.markdown("---")
 
         st.subheader("🚨 Non-Compliant Records")
 
-        non_compliance_display = non_compliance[
-            ["Date", "User", "Hours Worked", "Status"]
-        ].copy()
+        non_compliance_display = non_compliance[["Date", "User", "Hours Worked", "Status"]].copy()
         non_compliance_display["Status"] = translate_status_series(non_compliance_display["Status"])
 
-        st.dataframe(
-            non_compliance_display,
-            use_container_width=True,
-        )
-
-    # =====================================
-    # TAB 2 - ACTIVITY DETAIL
-    # =====================================
+        st.dataframe(non_compliance_display, use_container_width=True)
 
     with tab2:
         st.subheader("Activity Detail")
@@ -1288,10 +1097,6 @@ if (
             use_container_width=True,
         )
 
-    # =====================================
-    # TAB 3 - USERS SUMMARY
-    # =====================================
-
     with tab3:
         st.subheader("Total Hours by User")
         st.dataframe(
@@ -1306,10 +1111,6 @@ if (
             title="Top Users by Hours",
         )
         st.plotly_chart(fig_users, use_container_width=True)
-
-    # =====================================
-    # TAB 4 - COMPLIANCE SUMMARY
-    # =====================================
 
     with tab4:
         st.subheader("Compliance Summary By User")
@@ -1361,19 +1162,12 @@ if (
                         unsafe_allow_html=True,
                     )
 
-    # =====================================
-    # TAB 5 - ATTENDANCE MATCH
-    # =====================================
-
     with tab5:
         st.subheader("Platform vs Attendance")
 
         if len(attendance_comparison) > 0:
             attendance_users = sorted(
-                attendance_comparison["User"]
-                .dropna()
-                .unique()
-                .tolist()
+                attendance_comparison["User"].dropna().unique().tolist()
             )
 
             selected_attendance_user = st.selectbox(
@@ -1391,28 +1185,15 @@ if (
 
             attendance_view_display = attendance_view[
                 [
-                    "Date",
-                    "User",
-                    "Attendance_Hours",
-                    "Platform_Hours",
-                    "Difference_Hours",
-                    "Difference_Pct",
-                    "Status",
-                    "Justified",
+                    "Date", "User", "Attendance_Hours", "Platform_Hours",
+                    "Difference_Hours", "Difference_Pct", "Status", "Justified",
                 ]
             ].copy()
             attendance_view_display["Status"] = translate_status_series(attendance_view_display["Status"])
 
-            st.dataframe(
-                attendance_view_display,
-                use_container_width=True,
-            )
+            st.dataframe(attendance_view_display, use_container_width=True)
         else:
             st.info("Upload the ADP & UAttend file to enable comparison.")
-
-    # =====================================
-    # TAB 6 - NOTIFICATIONS CENTER
-    # =====================================
 
     with tab6:
         st.subheader("📧 Notifications Center")
@@ -1460,10 +1241,6 @@ if (
                         cc_list.append(value)
             cc_list = sorted(list(set(cc_list)))
 
-            # =====================================
-            # DATAFRAMES FILTRADOS PARA EL TEMPLATE
-            # =====================================
-
             compliance_df_for_email = compliance_engine[
                 (compliance_engine["User"] == selected_notification_user)
                 & (
@@ -1482,10 +1259,6 @@ if (
                 subject = "[TEST] Time Control Platform - Non-Compliance Alert"
             else:
                 subject = "Time Control Platform - Non-Compliance Alert"
-
-            # =====================================
-            # GENERAR CUERPO CORPORATIVO
-            # =====================================
 
             body = generate_email_html(
                 employee_name=selected_notification_user,
