@@ -30,7 +30,7 @@ STATUS_DISPLAY_MAP = {
     "✅ Cumple": "✅ Compliant",
     "❌ No registró tiempo": "❌ No time logged",
     "❌ Horas insuficientes": "❌ Insufficient hours",
-    "🟣 Prestación de servicio": "🟣 Service contract",
+    "🟣 Prestación de servicio": "🟣 Independent Contractor Agreement",
     "✅ Match": "✅ Match",
     "🚨 Review": "🚨 Review",
 }
@@ -46,8 +46,7 @@ def translate_status(value):
     if s in STATUS_DISPLAY_MAP:
         return STATUS_DISPLAY_MAP[s]
     if s.startswith("🟡 "):
-        # Novelty status: keep emoji, translate prefix if needed
-        return s  # novelty names come from HR data, leave as-is
+        return s
     return s
 
 
@@ -1233,7 +1232,6 @@ if (
             ],
         )
 
-        # Map display back to internal value for filtering
         compliance_filter_internal = {
             "✅ Compliant": "✅ Cumple",
             "❌ No time logged": "❌ No registró tiempo",
