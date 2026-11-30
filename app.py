@@ -53,7 +53,7 @@ def translate_status_series(series):
 # FUNCTIONS
 # ==================================================
 
-def send_test_email(recipient, subject, body):
+def send_test_email(recipient, subject, body, cc_recipients=None):
     try:
         smtp_server = st.secrets["SMTP_SERVER"]
         smtp_port = int(st.secrets["SMTP_PORT"])
@@ -65,6 +65,9 @@ def send_test_email(recipient, subject, body):
         msg["From"] = smtp_user
         msg["To"] = recipient
         msg["Subject"] = subject
+
+        if cc_recipients:
+            msg["Cc"] = "; ".join(cc_recipients)
 
         # Plain text fallback (algunos clientes lo prefieren)
         text_fallback = (
@@ -78,7 +81,17 @@ def send_test_email(recipient, subject, body):
         server = smtplib.SMTP(smtp_server, smtp_port)
         server.starttls()
         server.login(smtp_user, smtp_password)
-        server.send_message(msg)
+
+        all_recipients = [recipient]
+
+        if cc_recipients:
+            all_recipients.extend(cc_recipients)
+
+        server.sendmail(
+            smtp_user,
+            all_recipients,
+            msg.as_string()
+        )
         server.quit()
 
         return True, "Email sent successfully"
@@ -1217,7 +1230,15 @@ if (
     with tab6:
         st.subheader("📧 Notifications Center")
 
-        test_mode = st.checkbox("🧪 Test Mode (Data Team)", value=True)
+        send_mode = st.radio(
+            "Email Mode",
+            [
+                "TEST",
+                "DATA TEAM",
+                "PRODUCTION",
+            ],
+            horizontal=True,
+        )
 
         if len(notification_queue) == 0:
             st.success("🎉 No users require notifications.")
@@ -1246,6 +1267,10 @@ if (
             preview_record = notification_view[
                 notification_view["User"] == selected_notification_user
             ].iloc[0]
+
+            user_company = str(
+                preview_record.get("COMPANY", "")
+            ).upper().strip()
 
             st.info(f"Source: {preview_record['Source']}")
 
@@ -1287,19 +1312,67 @@ if (
                 end_date=end_date,
             )
 
-            if test_mode:
-                destination_email = TEST_EMAIL
+            if send_mode == "TEST":
+
+                destination_email = (
+                    "data.analyst7@communitylawgroup.com"
+                )
+
+                final_cc = []
+
+            elif send_mode == "DATA TEAM":
+
+                destination_email = (
+                    "data.analyst7@communitylawgroup.com"
+                )
+
+                final_cc = [
+                    "katterine@communitylawgroup.com"
+                ]
+
+                if user_company == "CLG":
+
+                    final_cc.append(
+                        "diana.lopez@communitylawgroup.com"
+                    )
+
+                elif user_company == "MAX":
+
+                    final_cc.append(
+                        "astrid@communitylawgroup.com"
+                    )
+
             else:
+
                 destination_email = preview_record["EMAIL"]
+
+                final_cc = [
+                    "katterine@communitylawgroup.com"
+                ]
+
+                if user_company == "CLG":
+
+                    final_cc.append(
+                        "diana.lopez@communitylawgroup.com"
+                    )
+
+                elif user_company == "MAX":
+
+                    final_cc.append(
+                        "astrid@communitylawgroup.com"
+                    )
 
             st.markdown("### Email Preview")
 
             st.text_input("TO", value=destination_email, disabled=True)
+            st.info(
+                f"Current mode: {send_mode}"
+            )
 
             if test_mode:
                 st.info(f"Original recipient: {preview_record['EMAIL']}")
 
-            st.text_area("CC", value="; ".join(cc_list), height=80, disabled=True)
+            st.text_area("CC", value="; ".join(final_cc), height=80, disabled=True)
             st.text_input("SUBJECT", value=subject, disabled=True)
 
             st.markdown("### Email Preview (rendered)")
@@ -1310,11 +1383,13 @@ if (
 
             st.divider()
 
-            if st.button("🧪 Send Test Email"):
+            if st.button("📧 Send Email"):
+
                 success, message = send_test_email(
-                    recipient="data.analyst7@communitylawgroup.com",
+                    recipient=destination_email,
                     subject=subject,
                     body=body,
+                    cc_recipients=final_cc,
                 )
 
                 if success:
