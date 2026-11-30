@@ -69,7 +69,6 @@ def send_test_email(recipient, subject, body, cc_recipients=None):
         if cc_recipients:
             msg["Cc"] = "; ".join(cc_recipients)
 
-        # Plain text fallback (algunos clientes lo prefieren)
         text_fallback = (
             "Time Control Platform - Incident Report\n\n"
             "Please open this email in an HTML-capable client to view the full report.\n"
@@ -182,7 +181,6 @@ def generate_email_html(
     def _status_badge(status):
         display = translate_status(status)
         bg, fg = _status_bg(status)
-        # Badge como tabla inline para máxima compatibilidad Outlook
         return (
             f'<table role="presentation" cellpadding="0" cellspacing="0" border="0" '
             f'style="display:inline-block;background-color:{bg};border-radius:12px;">'
@@ -191,9 +189,6 @@ def generate_email_html(
             f'</table>'
         )
 
-    # =========================================
-    # COMPLIANCE TABLE (inline styles, no nth-child)
-    # =========================================
     compliance_rows_html = ""
     for idx, (_, row) in enumerate(compliance_df.iterrows()):
         row_bg = ROW_WHITE if idx % 2 == 0 else ROW_ALT
@@ -243,9 +238,6 @@ def generate_email_html(
         </div>
         """
 
-    # =========================================
-    # ATTENDANCE TABLE (inline styles, no nth-child)
-    # =========================================
     attendance_rows_html = ""
     for idx, (_, row) in enumerate(attendance_df.iterrows()):
         row_bg = ROW_WHITE if idx % 2 == 0 else ROW_ALT
@@ -308,9 +300,6 @@ def generate_email_html(
 
     total_incidents = len(compliance_df) + len(attendance_df)
 
-    # =========================================
-    # HEADER (inline, sin gradiente, sin flex)
-    # =========================================
     header_html = f"""
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
         style="width:100%;background-color:{BLUE};">
@@ -343,9 +332,6 @@ def generate_email_html(
     </table>
     """
 
-    # =========================================
-    # KPI CARDS (tabla 3 columnas, inline)
-    # =========================================
     kpi_html = f"""
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
         style="width:100%;background-color:#ffffff;border-bottom:1px solid {BORDER};">
@@ -381,9 +367,6 @@ def generate_email_html(
     </table>
     """
 
-    # =========================================
-    # HTML FINAL — todo en tablas inline, sin <style> para layout
-    # =========================================
     return f"""<!DOCTYPE html>
 <html>
 <head>
@@ -401,7 +384,6 @@ def generate_email_html(
 
                 {header_html}
 
-                <!-- GREETING -->
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
                     style="width:100%;background-color:#f8fafc;border-bottom:1px solid {BORDER};">
                     <tr>
@@ -428,7 +410,6 @@ def generate_email_html(
 
                 {kpi_html}
 
-                <!-- TABLES SECTION -->
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
                     style="width:100%;background-color:#ffffff;">
                     <tr>
@@ -439,7 +420,6 @@ def generate_email_html(
                     </tr>
                 </table>
 
-                <!-- NOTES -->
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
                     style="width:100%;background-color:#ffffff;">
                     <tr>
@@ -462,7 +442,6 @@ def generate_email_html(
                     </tr>
                 </table>
 
-                <!-- FOOTER -->
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
                     style="width:100%;background-color:{BLUE};">
                     <tr>
@@ -1299,10 +1278,11 @@ if (
                 & (attendance_comparison["Status"] == "🚨 Review")
             ].copy()
 
-            if test_mode:
-                subject = "[TEST] Time Control Platform - Non-Compliance Alert"
-            else:
+            # FIX: usar send_mode en lugar de test_mode (variable inexistente)
+            if send_mode == "PRODUCTION":
                 subject = "Time Control Platform - Non-Compliance Alert"
+            else:
+                subject = f"[{send_mode}] Time Control Platform - Non-Compliance Alert"
 
             body = generate_email_html(
                 employee_name=selected_notification_user,
@@ -1369,8 +1349,10 @@ if (
                 f"Current mode: {send_mode}"
             )
 
-            if test_mode:
-                st.info(f"Original recipient: {preview_record['EMAIL']}")
+            if send_mode != "PRODUCTION":
+                st.info(
+                        f"Original recipient: {preview_record['EMAIL']}"
+            )
 
             st.text_area("CC", value="; ".join(final_cc), height=80, disabled=True)
             st.text_input("SUBJECT", value=subject, disabled=True)
@@ -1393,7 +1375,7 @@ if (
                 )
 
                 if success:
-                    st.success("✅ Test email sent successfully.")
+                    st.success(f"✅ Email sent successfully ({send_mode} mode).")
                 else:
                     st.error(f"❌ SMTP Error: {message}")
 
