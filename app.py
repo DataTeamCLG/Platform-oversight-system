@@ -207,7 +207,7 @@ def generate_email_html(
         <div style="padding:18px 22px 4px 22px;">
             <div style="font-size:13px;font-weight:700;color:{BLUE};
                 text-transform:uppercase;letter-spacing:0.6px;margin-bottom:10px;
-                font-family:Segoe UI,Arial,sans-serif;">📋 Compliance Incidents</div>
+                font-family:Segoe UI,Arial,sans-serif;"> Compliance Incidents</div>
 
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
                 style="width:100%;border-collapse:collapse;margin-bottom:18px;">
@@ -267,7 +267,7 @@ def generate_email_html(
         <div style="padding:18px 22px 4px 22px;">
             <div style="font-size:13px;font-weight:700;color:{BLUE};
                 text-transform:uppercase;letter-spacing:0.6px;margin-bottom:10px;
-                font-family:Segoe UI,Arial,sans-serif;">🔄 Platform vs Attendance</div>
+                font-family:Segoe UI,Arial,sans-serif;"> Platform vs Attendance</div>
 
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
                 style="width:100%;border-collapse:collapse;margin-bottom:18px;">
