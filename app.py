@@ -1238,136 +1238,360 @@ if (
 
             st.divider()
 
-            selected_notification_user = st.selectbox(
-                "Preview Email",
-                sorted(notification_view["User"].dropna().unique().tolist()),
+            # ------------------------------------------------------------
+            # NEW: Send strategy selector
+            # ------------------------------------------------------------
+            send_strategy = st.radio(
+                "Send Strategy",
+                [
+                    "One by one (preview + send)",
+                    "Send ALL individually",
+                    "DATA TEAM consolidated summary",
+                ],
+                horizontal=True,
             )
 
-            preview_record = notification_view[
-                notification_view["User"] == selected_notification_user
-            ].iloc[0]
+            # Helper to resolve recipients per mode
+            def resolve_recipients(record):
+                company = str(record.get("COMPANY", "")).upper().strip()
 
-            user_company = str(
-                preview_record.get("COMPANY", "")
-            ).upper().strip()
+                if send_mode == "TEST":
+                    dest = "data.analyst7@communitylawgroup.com"
+                    ccs = []
+                elif send_mode == "DATA TEAM":
+                    dest = "data.analyst7@communitylawgroup.com"
+                    ccs = ["katterine@communitylawgroup.com"]
+                else:  # PRODUCTION
+                    dest = record["EMAIL"]
+                    ccs = ["katterine@communitylawgroup.com"]
+                    if company == "CLG":
+                        ccs.append("diana.lopez@communitylawgroup.com")
+                    elif company == "MAX":
+                        ccs.append("astrid@communitylawgroup.com")
 
-            st.info(f"Source: {preview_record['Source']}")
+                return dest, ccs
 
-            TEST_EMAIL = "data.analyst7@communitylawgroup.com"
+            def build_subject():
+                if send_mode == "PRODUCTION":
+                    return "Time Control Platform - Non-Compliance Alert"
+                return f"[{send_mode}] Time Control Platform - Non-Compliance Alert"
 
-            cc_list = []
-            for col in ["COPY_EMAIL_SB", "COPY_EMAIL_TG", "COPY_EMAIL_CL"]:
-                value = preview_record.get(col)
-                if pd.notna(value):
-                    value = str(value).strip()
-                    if value != "":
-                        cc_list.append(value)
-            cc_list = sorted(list(set(cc_list)))
-
-            compliance_df_for_email = compliance_engine[
-                (compliance_engine["User"] == selected_notification_user)
-                & (
-                    compliance_engine["Status"].isin(
-                        ["❌ No registró tiempo", "❌ Horas insuficientes"]
+            def build_body_for_user(user_name):
+                compliance_df_for_email = compliance_engine[
+                    (compliance_engine["User"] == user_name)
+                    & (
+                        compliance_engine["Status"].isin(
+                            ["❌ No registró tiempo", "❌ Horas insuficientes"]
+                        )
                     )
-                )
-            ].copy()
+                ].copy()
 
-            attendance_df_for_email = attendance_comparison[
-                (attendance_comparison["User"] == selected_notification_user)
-                & (attendance_comparison["Status"] == "🚨 Review")
-            ].copy()
+                attendance_df_for_email = attendance_comparison[
+                    (attendance_comparison["User"] == user_name)
+                    & (attendance_comparison["Status"] == "🚨 Review")
+                ].copy()
 
-            # FIX: usar send_mode en lugar de test_mode (variable inexistente)
-            if send_mode == "PRODUCTION":
-                subject = "Time Control Platform - Non-Compliance Alert"
-            else:
-                subject = f"[{send_mode}] Time Control Platform - Non-Compliance Alert"
-
-            body = generate_email_html(
-                employee_name=selected_notification_user,
-                compliance_df=compliance_df_for_email,
-                attendance_df=attendance_df_for_email,
-                start_date=start_date,
-                end_date=end_date,
-            )
-
-            if send_mode == "TEST":
-
-                destination_email = (
-                    "data.analyst7@communitylawgroup.com"
+                return generate_email_html(
+                    employee_name=user_name,
+                    compliance_df=compliance_df_for_email,
+                    attendance_df=attendance_df_for_email,
+                    start_date=start_date,
+                    end_date=end_date,
                 )
 
-                final_cc = []
+            # ============================================================
+            # STRATEGY 1: ONE BY ONE (preview + send)
+            # ============================================================
+            if send_strategy == "One by one (preview + send)":
 
-            elif send_mode == "DATA TEAM":
-
-                destination_email = (
-                    "data.analyst7@communitylawgroup.com"
+                selected_notification_user = st.selectbox(
+                    "Preview Email",
+                    sorted(notification_view["User"].dropna().unique().tolist()),
                 )
 
-                final_cc = [
-                    "katterine@communitylawgroup.com"
-                ]
+                preview_record = notification_view[
+                    notification_view["User"] == selected_notification_user
+                ].iloc[0]
 
-                # CLG / MAX additional CCs intentionally omitted for DATA TEAM mode
+                st.info(f"Source: {preview_record['Source']}")
 
-            else:
+                destination_email, final_cc = resolve_recipients(preview_record)
+                subject = build_subject()
+                body = build_body_for_user(selected_notification_user)
 
-                destination_email = preview_record["EMAIL"]
+                st.markdown("### Email Preview")
+                st.text_input("TO", value=destination_email, disabled=True)
+                st.info(f"Current mode: {send_mode}")
 
-                final_cc = [
-                    "katterine@communitylawgroup.com"
-                ]
+                if send_mode != "PRODUCTION":
+                    st.info(f"Original recipient: {preview_record['EMAIL']}")
 
-                if user_company == "CLG":
+                st.text_area("CC", value="; ".join(final_cc), height=80, disabled=True)
+                st.text_input("SUBJECT", value=subject, disabled=True)
 
-                    final_cc.append(
-                        "diana.lopez@communitylawgroup.com"
+                st.markdown("### Email Preview (rendered)")
+                st.components.v1.html(body, height=1100, scrolling=True)
+
+                st.markdown("### Email Preview (raw HTML)")
+                st.text_area("BODY (raw HTML)", value=body, height=250)
+
+                st.divider()
+
+                if st.button("📧 Send Email"):
+
+                    success, message = send_test_email(
+                        recipient=destination_email,
+                        subject=subject,
+                        body=body,
+                        cc_recipients=final_cc,
                     )
 
-                elif user_company == "MAX":
+                    if success:
+                        st.success(f"✅ Email sent successfully ({send_mode} mode).")
+                    else:
+                        st.error(f"❌ SMTP Error: {message}")
 
-                    final_cc.append(
-                        "astrid@communitylawgroup.com"
+            # ============================================================
+            # STRATEGY 2: SEND ALL INDIVIDUALLY
+            # ============================================================
+            elif send_strategy == "Send ALL individually":
+
+                st.warning(
+                    f"⚠️ This will send {len(notification_view)} individual emails "
+                    f"in **{send_mode}** mode. Review the table above before proceeding."
+                )
+
+                if st.button("📧 Send ALL Emails"):
+
+                    progress = st.progress(0)
+                    results_placeholder = st.empty()
+                    results = []
+
+                    users_to_send = (
+                        notification_view["User"].dropna().unique().tolist()
                     )
 
-            st.markdown("### Email Preview")
+                    for idx, user_name in enumerate(users_to_send):
 
-            st.text_input("TO", value=destination_email, disabled=True)
-            st.info(
-                f"Current mode: {send_mode}"
-            )
+                        record = notification_view[
+                            notification_view["User"] == user_name
+                        ].iloc[0]
 
-            if send_mode != "PRODUCTION":
+                        destination_email, final_cc = resolve_recipients(record)
+                        subject = build_subject()
+                        body = build_body_for_user(user_name)
+
+                        success, message = send_test_email(
+                            recipient=destination_email,
+                            subject=subject,
+                            body=body,
+                            cc_recipients=final_cc,
+                        )
+
+                        results.append(
+                            {
+                                "User": user_name,
+                                "Recipient": destination_email,
+                                "Status": "✅ Sent" if success else f"❌ {message}",
+                            }
+                        )
+
+                        progress.progress((idx + 1) / len(users_to_send))
+                        results_placeholder.dataframe(
+                            pd.DataFrame(results), use_container_width=True
+                        )
+
+                    st.success(
+                        f"✅ Batch finished: "
+                        f"{sum(1 for r in results if r['Status'] == '✅ Sent')} sent / "
+                        f"{len(results)} total."
+                    )
+
+            # ============================================================
+            # STRATEGY 3: DATA TEAM CONSOLIDATED SUMMARY
+            # ============================================================
+            elif send_strategy == "DATA TEAM consolidated summary":
+
                 st.info(
-                        f"Original recipient: {preview_record['EMAIL']}"
-            )
-
-            st.text_area("CC", value="; ".join(final_cc), height=80, disabled=True)
-            st.text_input("SUBJECT", value=subject, disabled=True)
-
-            st.markdown("### Email Preview (rendered)")
-            st.components.v1.html(body, height=1100, scrolling=True)
-
-            st.markdown("### Email Preview (raw HTML)")
-            st.text_area("BODY (raw HTML)", value=body, height=250)
-
-            st.divider()
-
-            if st.button("📧 Send Email"):
-
-                success, message = send_test_email(
-                    recipient=destination_email,
-                    subject=subject,
-                    body=body,
-                    cc_recipients=final_cc,
+                    "📊 A single consolidated email will be sent to the DATA TEAM "
+                    "with all users and all incidents. This is independent of the "
+                    "selected Email Mode, but the mode is shown for reference."
                 )
 
-                if success:
-                    st.success(f"✅ Email sent successfully ({send_mode} mode).")
-                else:
-                    st.error(f"❌ SMTP Error: {message}")
+                summary_recipient = "data.analyst7@communitylawgroup.com"
+                summary_cc = ["katterine@communitylawgroup.com"]
+                summary_subject = (
+                    f"[{send_mode}] Time Control Platform - Consolidated Incident Summary"
+                )
+
+                # Build consolidated HTML
+                rows_html = ""
+                for idx, (_, rec) in enumerate(notification_view.iterrows()):
+
+                    user_name = rec["User"]
+                    comp_df = compliance_engine[
+                        (compliance_engine["User"] == user_name)
+                        & (
+                            compliance_engine["Status"].isin(
+                                ["❌ No registró tiempo", "❌ Horas insuficientes"]
+                            )
+                        )
+                    ]
+                    att_df = attendance_comparison[
+                        (attendance_comparison["User"] == user_name)
+                        & (attendance_comparison["Status"] == "🚨 Review")
+                    ]
+
+                    comp_dates = ", ".join(
+                        pd.to_datetime(d).strftime("%m/%d")
+                        for d in comp_df["Date"].dropna().unique()
+                    ) or "—"
+                    att_dates = ", ".join(
+                        pd.to_datetime(d).strftime("%m/%d")
+                        for d in att_df["Date"].dropna().unique()
+                    ) or "—"
+
+                    row_bg = "#ffffff" if idx % 2 == 0 else "#fafbfd"
+                    rows_html += (
+                        f'<tr>'
+                        f'<td style="padding:10px 12px;border-bottom:1px solid #eef2f6;'
+                        f'background-color:{row_bg};font-family:Segoe UI,Arial,sans-serif;'
+                        f'font-size:12px;color:#2a3a4a;">{user_name}</td>'
+                        f'<td style="padding:10px 12px;border-bottom:1px solid #eef2f6;'
+                        f'background-color:{row_bg};font-family:Segoe UI,Arial,sans-serif;'
+                        f'font-size:12px;color:#2a3a4a;">{rec["Source"]}</td>'
+                        f'<td align="center" style="padding:10px 12px;border-bottom:1px solid #eef2f6;'
+                        f'background-color:{row_bg};font-family:Segoe UI,Arial,sans-serif;'
+                        f'font-size:12px;color:#2a3a4a;">{len(comp_df)}</td>'
+                        f'<td style="padding:10px 12px;border-bottom:1px solid #eef2f6;'
+                        f'background-color:{row_bg};font-family:Segoe UI,Arial,sans-serif;'
+                        f'font-size:12px;color:#2a3a4a;">{comp_dates}</td>'
+                        f'<td align="center" style="padding:10px 12px;border-bottom:1px solid #eef2f6;'
+                        f'background-color:{row_bg};font-family:Segoe UI,Arial,sans-serif;'
+                        f'font-size:12px;color:#2a3a4a;">{len(att_df)}</td>'
+                        f'<td style="padding:10px 12px;border-bottom:1px solid #eef2f6;'
+                        f'background-color:{row_bg};font-family:Segoe UI,Arial,sans-serif;'
+                        f'font-size:12px;color:#2a3a4a;">{att_dates}</td>'
+                        f'<td style="padding:10px 12px;border-bottom:1px solid #eef2f6;'
+                        f'background-color:{row_bg};font-family:Segoe UI,Arial,sans-serif;'
+                        f'font-size:12px;color:#2a3a4a;">{rec["EMAIL"]}</td>'
+                        f'</tr>'
+                    )
+
+                summary_body = f"""<!DOCTYPE html>
+<html>
+<head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:0;background-color:#ffffff;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+    style="width:100%;background-color:#ffffff;">
+<tr><td style="padding:0;">
+
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+        style="width:100%;background-color:#012338;">
+        <tr>
+            <td style="padding:26px 40px;font-family:Segoe UI,Arial,sans-serif;color:#ffffff;">
+                <div style="font-size:22px;font-weight:700;color:#ffffff;">
+                    ⏱️ TIME CONTROL PLATFORM · CONSOLIDATED SUMMARY
+                </div>
+                <div style="font-size:13px;opacity:0.85;margin-top:6px;color:#ffffff;">
+                    All users · All incidents · Period {start_date} — {end_date}
+                </div>
+            </td>
+        </tr>
+    </table>
+
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+        style="width:100%;background-color:#f8fafc;border-bottom:1px solid #e2e8f0;">
+        <tr>
+            <td style="padding:22px 40px;font-family:Segoe UI,Arial,sans-serif;">
+                <p style="font-size:13px;color:#3f5a78;line-height:1.65;margin:0;">
+                    This is a consolidated summary of all non-compliant and
+                    attendance-mismatch incidents identified by the Time Control
+                    Platform for the period under review. It is intended for the
+                    DATA TEAM to review all users in a single view.
+                </p>
+            </td>
+        </tr>
+    </table>
+
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+        style="width:100%;background-color:#ffffff;">
+        <tr>
+            <td style="padding:24px 40px;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+                    style="width:100%;border-collapse:collapse;">
+                    <tr>
+                        <th align="left" style="background-color:#012338;color:#ffffff;
+                            font-family:Segoe UI,Arial,sans-serif;font-size:11px;font-weight:600;
+                            letter-spacing:0.6px;text-transform:uppercase;padding:10px 12px;">User</th>
+                        <th align="left" style="background-color:#012338;color:#ffffff;
+                            font-family:Segoe UI,Arial,sans-serif;font-size:11px;font-weight:600;
+                            letter-spacing:0.6px;text-transform:uppercase;padding:10px 12px;">Source</th>
+                        <th align="center" style="background-color:#012338;color:#ffffff;
+                            font-family:Segoe UI,Arial,sans-serif;font-size:11px;font-weight:600;
+                            letter-spacing:0.6px;text-transform:uppercase;padding:10px 12px;">Compliance</th>
+                        <th align="left" style="background-color:#012338;color:#ffffff;
+                            font-family:Segoe UI,Arial,sans-serif;font-size:11px;font-weight:600;
+                            letter-spacing:0.6px;text-transform:uppercase;padding:10px 12px;">Compliance Dates</th>
+                        <th align="center" style="background-color:#012338;color:#ffffff;
+                            font-family:Segoe UI,Arial,sans-serif;font-size:11px;font-weight:600;
+                            letter-spacing:0.6px;text-transform:uppercase;padding:10px 12px;">Attendance</th>
+                        <th align="left" style="background-color:#012338;color:#ffffff;
+                            font-family:Segoe UI,Arial,sans-serif;font-size:11px;font-weight:600;
+                            letter-spacing:0.6px;text-transform:uppercase;padding:10px 12px;">Attendance Dates</th>
+                        <th align="left" style="background-color:#012338;color:#ffffff;
+                            font-family:Segoe UI,Arial,sans-serif;font-size:11px;font-weight:600;
+                            letter-spacing:0.6px;text-transform:uppercase;padding:10px 12px;">Email</th>
+                    </tr>
+                    {rows_html}
+                </table>
+            </td>
+        </tr>
+    </table>
+
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+        style="width:100%;background-color:#012338;">
+        <tr>
+            <td style="padding:20px 40px;text-align:center;font-family:Segoe UI,Arial,sans-serif;
+                color:#ffffff;">
+                <div style="font-size:12px;opacity:0.9;">
+                    Time Control Platform · Consolidated Summary · Generated automatically
+                </div>
+            </td>
+        </tr>
+    </table>
+
+</td></tr>
+</table>
+</body>
+</html>"""
+
+                st.markdown("### Consolidated Summary Preview")
+                st.text_input("TO", value=summary_recipient, disabled=True)
+                st.text_area("CC", value="; ".join(summary_cc), height=60, disabled=True)
+                st.text_input("SUBJECT", value=summary_subject, disabled=True)
+
+                st.markdown("### Rendered Preview")
+                st.components.v1.html(summary_body, height=900, scrolling=True)
+
+                st.markdown("### Raw HTML")
+                st.text_area("BODY (raw HTML)", value=summary_body, height=250)
+
+                st.divider()
+
+                if st.button("📧 Send Consolidated Summary to DATA TEAM"):
+
+                    success, message = send_test_email(
+                        recipient=summary_recipient,
+                        subject=summary_subject,
+                        body=summary_body,
+                        cc_recipients=summary_cc,
+                    )
+
+                    if success:
+                        st.success("✅ Consolidated summary sent to DATA TEAM.")
+                    else:
+                        st.error(f"❌ SMTP Error: {message}")
 
 
 else:
