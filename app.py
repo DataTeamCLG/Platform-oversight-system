@@ -1424,11 +1424,15 @@ if (
                     f"[{send_mode}] Time Control Platform - Consolidated Incident Summary"
                 )
 
-                # Build consolidated HTML
-                rows_html = ""
+                # Build consolidated HTML — one section per user, clear incident tables
+                user_blocks_html = ""
+
                 for idx, (_, rec) in enumerate(notification_view.iterrows()):
 
                     user_name = rec["User"]
+                    company = str(rec.get("COMPANY", "") or "").strip()
+                    department = str(rec.get("DEPARTMENT", "") or "").strip()
+
                     comp_df = compliance_engine[
                         (compliance_engine["User"] == user_name)
                         & (
@@ -1436,47 +1440,190 @@ if (
                                 ["❌ No registró tiempo", "❌ Horas insuficientes"]
                             )
                         )
-                    ]
+                    ].copy()
+
                     att_df = attendance_comparison[
                         (attendance_comparison["User"] == user_name)
                         & (attendance_comparison["Status"] == "🚨 Review")
-                    ]
+                    ].copy()
 
-                    comp_dates = ", ".join(
-                        pd.to_datetime(d).strftime("%m/%d")
-                        for d in comp_df["Date"].dropna().unique()
-                    ) or "—"
-                    att_dates = ", ".join(
-                        pd.to_datetime(d).strftime("%m/%d")
-                        for d in att_df["Date"].dropna().unique()
-                    ) or "—"
+                    # --- Compliance incidents rows ---
+                    comp_rows = ""
+                    if len(comp_df) > 0:
+                        comp_df = comp_df.sort_values("Date")
+                        for i, (_, r) in enumerate(comp_df.iterrows()):
+                            bg = "#ffffff" if i % 2 == 0 else "#fafbfd"
+                            try:
+                                req = float(r["Hours Required"])
+                            except Exception:
+                                req = 0.0
+                            try:
+                                worked = float(r["Hours Worked"])
+                            except Exception:
+                                worked = 0.0
+                            missing = max(req - worked, 0.0)
+                            status_txt = translate_status(r["Status"])
+                            comp_rows += (
+                                f'<tr>'
+                                f'<td style="padding:7px 10px;border-bottom:1px solid #eef2f6;'
+                                f'background-color:{bg};font-family:Segoe UI,Arial,sans-serif;'
+                                f'font-size:12px;color:#2a3a4a;">'
+                                f'{pd.to_datetime(r["Date"]).strftime("%m/%d/%Y")}</td>'
+                                f'<td align="right" style="padding:7px 10px;border-bottom:1px solid #eef2f6;'
+                                f'background-color:{bg};font-family:Segoe UI,Arial,sans-serif;'
+                                f'font-size:12px;color:#2a3a4a;">{req:.2f}</td>'
+                                f'<td align="right" style="padding:7px 10px;border-bottom:1px solid #eef2f6;'
+                                f'background-color:{bg};font-family:Segoe UI,Arial,sans-serif;'
+                                f'font-size:12px;color:#2a3a4a;">{worked:.2f}</td>'
+                                f'<td align="right" style="padding:7px 10px;border-bottom:1px solid #eef2f6;'
+                                f'background-color:{bg};font-family:Segoe UI,Arial,sans-serif;'
+                                f'font-size:12px;font-weight:600;color:#c0392b;">{missing:.2f}</td>'
+                                f'<td style="padding:7px 10px;border-bottom:1px solid #eef2f6;'
+                                f'background-color:{bg};font-family:Segoe UI,Arial,sans-serif;'
+                                f'font-size:12px;color:#2a3a4a;">{status_txt}</td>'
+                                f'</tr>'
+                            )
 
-                    row_bg = "#ffffff" if idx % 2 == 0 else "#fafbfd"
-                    rows_html += (
-                        f'<tr>'
-                        f'<td style="padding:10px 12px;border-bottom:1px solid #eef2f6;'
-                        f'background-color:{row_bg};font-family:Segoe UI,Arial,sans-serif;'
-                        f'font-size:12px;color:#2a3a4a;">{user_name}</td>'
-                        f'<td style="padding:10px 12px;border-bottom:1px solid #eef2f6;'
-                        f'background-color:{row_bg};font-family:Segoe UI,Arial,sans-serif;'
-                        f'font-size:12px;color:#2a3a4a;">{rec["Source"]}</td>'
-                        f'<td align="center" style="padding:10px 12px;border-bottom:1px solid #eef2f6;'
-                        f'background-color:{row_bg};font-family:Segoe UI,Arial,sans-serif;'
-                        f'font-size:12px;color:#2a3a4a;">{len(comp_df)}</td>'
-                        f'<td style="padding:10px 12px;border-bottom:1px solid #eef2f6;'
-                        f'background-color:{row_bg};font-family:Segoe UI,Arial,sans-serif;'
-                        f'font-size:12px;color:#2a3a4a;">{comp_dates}</td>'
-                        f'<td align="center" style="padding:10px 12px;border-bottom:1px solid #eef2f6;'
-                        f'background-color:{row_bg};font-family:Segoe UI,Arial,sans-serif;'
-                        f'font-size:12px;color:#2a3a4a;">{len(att_df)}</td>'
-                        f'<td style="padding:10px 12px;border-bottom:1px solid #eef2f6;'
-                        f'background-color:{row_bg};font-family:Segoe UI,Arial,sans-serif;'
-                        f'font-size:12px;color:#2a3a4a;">{att_dates}</td>'
-                        f'<td style="padding:10px 12px;border-bottom:1px solid #eef2f6;'
-                        f'background-color:{row_bg};font-family:Segoe UI,Arial,sans-serif;'
-                        f'font-size:12px;color:#2a3a4a;">{rec["EMAIL"]}</td>'
-                        f'</tr>'
-                    )
+                    # --- Attendance mismatch rows ---
+                    att_rows = ""
+                    if len(att_df) > 0:
+                        att_df = att_df.sort_values("Date")
+                        for i, (_, r) in enumerate(att_df.iterrows()):
+                            bg = "#ffffff" if i % 2 == 0 else "#fafbfd"
+                            try:
+                                plat = float(r["Platform_Hours"])
+                            except Exception:
+                                plat = 0.0
+                            try:
+                                att = float(r["Attendance_Hours"])
+                            except Exception:
+                                att = 0.0
+                            try:
+                                diff = float(r["Difference_Hours"])
+                            except Exception:
+                                diff = 0.0
+                            try:
+                                pct = float(r["Difference_Pct"])
+                            except Exception:
+                                pct = 0.0
+                            att_rows += (
+                                f'<tr>'
+                                f'<td style="padding:7px 10px;border-bottom:1px solid #eef2f6;'
+                                f'background-color:{bg};font-family:Segoe UI,Arial,sans-serif;'
+                                f'font-size:12px;color:#2a3a4a;">'
+                                f'{pd.to_datetime(r["Date"]).strftime("%m/%d/%Y")}</td>'
+                                f'<td align="right" style="padding:7px 10px;border-bottom:1px solid #eef2f6;'
+                                f'background-color:{bg};font-family:Segoe UI,Arial,sans-serif;'
+                                f'font-size:12px;color:#2a3a4a;">{plat:.2f}</td>'
+                                f'<td align="right" style="padding:7px 10px;border-bottom:1px solid #eef2f6;'
+                                f'background-color:{bg};font-family:Segoe UI,Arial,sans-serif;'
+                                f'font-size:12px;color:#2a3a4a;">{att:.2f}</td>'
+                                f'<td align="right" style="padding:7px 10px;border-bottom:1px solid #eef2f6;'
+                                f'background-color:{bg};font-family:Segoe UI,Arial,sans-serif;'
+                                f'font-size:12px;font-weight:600;color:#c0392b;">{diff:.2f}</td>'
+                                f'<td align="right" style="padding:7px 10px;border-bottom:1px solid #eef2f6;'
+                                f'background-color:{bg};font-family:Segoe UI,Arial,sans-serif;'
+                                f'font-size:12px;color:#2a3a4a;">{pct:.1f}%</td>'
+                                f'</tr>'
+                            )
+
+                    comp_section = ""
+                    if comp_rows:
+                        comp_section = f"""
+                        <div style="margin-top:10px;">
+                            <div style="font-size:11px;font-weight:700;color:#012338;
+                                text-transform:uppercase;letter-spacing:0.6px;
+                                font-family:Segoe UI,Arial,sans-serif;margin-bottom:6px;">
+                                Compliance Incidents
+                            </div>
+                            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+                                style="width:100%;border-collapse:collapse;">
+                                <tr>
+                                    <th align="left" style="background-color:#f0f4f8;color:#012338;
+                                        font-family:Segoe UI,Arial,sans-serif;font-size:10px;font-weight:700;
+                                        letter-spacing:0.5px;text-transform:uppercase;padding:6px 10px;">Date</th>
+                                    <th align="right" style="background-color:#f0f4f8;color:#012338;
+                                        font-family:Segoe UI,Arial,sans-serif;font-size:10px;font-weight:700;
+                                        letter-spacing:0.5px;text-transform:uppercase;padding:6px 10px;">Required</th>
+                                    <th align="right" style="background-color:#f0f4f8;color:#012338;
+                                        font-family:Segoe UI,Arial,sans-serif;font-size:10px;font-weight:700;
+                                        letter-spacing:0.5px;text-transform:uppercase;padding:6px 10px;">Reported</th>
+                                    <th align="right" style="background-color:#f0f4f8;color:#012338;
+                                        font-family:Segoe UI,Arial,sans-serif;font-size:10px;font-weight:700;
+                                        letter-spacing:0.5px;text-transform:uppercase;padding:6px 10px;">Missing</th>
+                                    <th align="left" style="background-color:#f0f4f8;color:#012338;
+                                        font-family:Segoe UI,Arial,sans-serif;font-size:10px;font-weight:700;
+                                        letter-spacing:0.5px;text-transform:uppercase;padding:6px 10px;">Status</th>
+                                </tr>
+                                {comp_rows}
+                            </table>
+                        </div>
+                        """
+
+                    att_section = ""
+                    if att_rows:
+                        att_section = f"""
+                        <div style="margin-top:10px;">
+                            <div style="font-size:11px;font-weight:700;color:#012338;
+                                text-transform:uppercase;letter-spacing:0.6px;
+                                font-family:Segoe UI,Arial,sans-serif;margin-bottom:6px;">
+                                Platform vs Attendance
+                            </div>
+                            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+                                style="width:100%;border-collapse:collapse;">
+                                <tr>
+                                    <th align="left" style="background-color:#f0f4f8;color:#012338;
+                                        font-family:Segoe UI,Arial,sans-serif;font-size:10px;font-weight:700;
+                                        letter-spacing:0.5px;text-transform:uppercase;padding:6px 10px;">Date</th>
+                                    <th align="right" style="background-color:#f0f4f8;color:#012338;
+                                        font-family:Segoe UI,Arial,sans-serif;font-size:10px;font-weight:700;
+                                        letter-spacing:0.5px;text-transform:uppercase;padding:6px 10px;">Platform</th>
+                                    <th align="right" style="background-color:#f0f4f8;color:#012338;
+                                        font-family:Segoe UI,Arial,sans-serif;font-size:10px;font-weight:700;
+                                        letter-spacing:0.5px;text-transform:uppercase;padding:6px 10px;">Attendance</th>
+                                    <th align="right" style="background-color:#f0f4f8;color:#012338;
+                                        font-family:Segoe UI,Arial,sans-serif;font-size:10px;font-weight:700;
+                                        letter-spacing:0.5px;text-transform:uppercase;padding:6px 10px;">Difference</th>
+                                    <th align="right" style="background-color:#f0f4f8;color:#012338;
+                                        font-family:Segoe UI,Arial,sans-serif;font-size:10px;font-weight:700;
+                                        letter-spacing:0.5px;text-transform:uppercase;padding:6px 10px;">Diff %</th>
+                                </tr>
+                                {att_rows}
+                            </table>
+                        </div>
+                        """
+
+                    meta_parts = []
+                    if company:
+                        meta_parts.append(company)
+                    if department:
+                        meta_parts.append(department)
+                    meta_str = " · ".join(meta_parts)
+
+                    user_blocks_html += f"""
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+                        style="width:100%;background-color:#ffffff;border:1px solid #e2e8f0;
+                        border-radius:8px;margin-bottom:14px;">
+                        <tr>
+                            <td style="padding:14px 18px;">
+                                <div style="font-family:Segoe UI,Arial,sans-serif;">
+                                    <div style="font-size:14px;font-weight:700;color:#012338;">
+                                        {user_name}
+                                        <span style="font-weight:400;color:#6a7e9e;font-size:12px;">
+                                            {f" · {meta_str}" if meta_str else ""}
+                                        </span>
+                                    </div>
+                                    <div style="font-size:11px;color:#6a7e9e;margin-top:2px;">
+                                        Source: {rec["Source"]} ·
+                                        {len(comp_df)} compliance · {len(att_df)} attendance
+                                    </div>
+                                </div>
+                                {comp_section}
+                                {att_section}
+                            </td>
+                        </tr>
+                    </table>
+                    """
 
                 summary_body = f"""<!DOCTYPE html>
 <html>
@@ -1503,7 +1650,7 @@ if (
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
         style="width:100%;background-color:#f8fafc;border-bottom:1px solid #e2e8f0;">
         <tr>
-            <td style="padding:22px 40px;font-family:Segoe UI,Arial,sans-serif;">
+            <td style="padding:20px 40px;font-family:Segoe UI,Arial,sans-serif;">
                 <p style="font-size:13px;color:#3f5a78;line-height:1.65;margin:0;">
                     This is a consolidated summary of all non-compliant and
                     attendance-mismatch incidents identified by the Time Control
@@ -1517,34 +1664,8 @@ if (
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
         style="width:100%;background-color:#ffffff;">
         <tr>
-            <td style="padding:24px 40px;">
-                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
-                    style="width:100%;border-collapse:collapse;">
-                    <tr>
-                        <th align="left" style="background-color:#012338;color:#ffffff;
-                            font-family:Segoe UI,Arial,sans-serif;font-size:11px;font-weight:600;
-                            letter-spacing:0.6px;text-transform:uppercase;padding:10px 12px;">User</th>
-                        <th align="left" style="background-color:#012338;color:#ffffff;
-                            font-family:Segoe UI,Arial,sans-serif;font-size:11px;font-weight:600;
-                            letter-spacing:0.6px;text-transform:uppercase;padding:10px 12px;">Source</th>
-                        <th align="center" style="background-color:#012338;color:#ffffff;
-                            font-family:Segoe UI,Arial,sans-serif;font-size:11px;font-weight:600;
-                            letter-spacing:0.6px;text-transform:uppercase;padding:10px 12px;">Compliance</th>
-                        <th align="left" style="background-color:#012338;color:#ffffff;
-                            font-family:Segoe UI,Arial,sans-serif;font-size:11px;font-weight:600;
-                            letter-spacing:0.6px;text-transform:uppercase;padding:10px 12px;">Compliance Dates</th>
-                        <th align="center" style="background-color:#012338;color:#ffffff;
-                            font-family:Segoe UI,Arial,sans-serif;font-size:11px;font-weight:600;
-                            letter-spacing:0.6px;text-transform:uppercase;padding:10px 12px;">Attendance</th>
-                        <th align="left" style="background-color:#012338;color:#ffffff;
-                            font-family:Segoe UI,Arial,sans-serif;font-size:11px;font-weight:600;
-                            letter-spacing:0.6px;text-transform:uppercase;padding:10px 12px;">Attendance Dates</th>
-                        <th align="left" style="background-color:#012338;color:#ffffff;
-                            font-family:Segoe UI,Arial,sans-serif;font-size:11px;font-weight:600;
-                            letter-spacing:0.6px;text-transform:uppercase;padding:10px 12px;">Email</th>
-                    </tr>
-                    {rows_html}
-                </table>
+            <td style="padding:20px 40px 8px 40px;">
+                {user_blocks_html if user_blocks_html else '<div style="font-family:Segoe UI,Arial,sans-serif;font-size:13px;color:#6a7e9e;">No incidents to report.</div>'}
             </td>
         </tr>
     </table>
