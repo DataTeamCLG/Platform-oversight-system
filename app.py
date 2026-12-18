@@ -1310,17 +1310,7 @@ if (
                     "katterine@communitylawgroup.com"
                 ]
 
-                if user_company == "CLG":
-
-                    final_cc.append(
-                        "diana.lopez@communitylawgroup.com"
-                    )
-
-                elif user_company == "MAX":
-
-                    final_cc.append(
-                        "astrid@communitylawgroup.com"
-                    )
+                # CLG / MAX additional CCs intentionally omitted for DATA TEAM mode
 
             else:
 
