@@ -1430,8 +1430,7 @@ if (
                     "diana.lopez@communitylawgroup.com",
                     "katterine@communitylawgroup.com",
                 ]
-                summary_subject = (
-                    f"[{send_mode}] Time Control Platform - Consolidated Incident Summary"
+                summary_subject = "Incidents - Time Control platform"
                 )
 
                 # Build consolidated HTML — one section per user, clear incident tables
