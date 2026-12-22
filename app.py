@@ -1431,7 +1431,6 @@ if (
                     "katterine@communitylawgroup.com",
                 ]
                 summary_subject = "Incidents - Time Control platform"
-                )
 
                 # Build consolidated HTML — one section per user, clear incident tables
                 user_blocks_html = ""
