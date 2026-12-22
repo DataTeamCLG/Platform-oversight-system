@@ -1213,7 +1213,7 @@ if (
             "Email Mode",
             [
                 "TEST",
-                "DATA TEAM",
+                "QUALITY TEAM",
                 "PRODUCTION",
             ],
             horizontal=True,
@@ -1239,14 +1239,14 @@ if (
             st.divider()
 
             # ------------------------------------------------------------
-            # NEW: Send strategy selector
+            # Send strategy selector
             # ------------------------------------------------------------
             send_strategy = st.radio(
                 "Send Strategy",
                 [
                     "One by one (preview + send)",
                     "Send ALL individually",
-                    "DATA TEAM consolidated summary",
+                    "QUALITY TEAM consolidated summary",
                 ],
                 horizontal=True,
             )
@@ -1258,9 +1258,14 @@ if (
                 if send_mode == "TEST":
                     dest = "data.analyst7@communitylawgroup.com"
                     ccs = []
-                elif send_mode == "DATA TEAM":
+                elif send_mode == "QUALITY TEAM":
                     dest = "data.analyst7@communitylawgroup.com"
-                    ccs = ["katterine@communitylawgroup.com"]
+                    ccs = [
+                        "hrcoordinator@communitylawgroup.com",
+                        "astrid@communitylawgroup.com",
+                        "diana.lopez@communitylawgroup.com",
+                        "katterine@communitylawgroup.com",
+                    ]
                 else:  # PRODUCTION
                     dest = record["EMAIL"]
                     ccs = ["katterine@communitylawgroup.com"]
@@ -1408,18 +1413,23 @@ if (
                     )
 
             # ============================================================
-            # STRATEGY 3: DATA TEAM CONSOLIDATED SUMMARY
+            # STRATEGY 3: QUALITY TEAM CONSOLIDATED SUMMARY
             # ============================================================
-            elif send_strategy == "DATA TEAM consolidated summary":
+            elif send_strategy == "QUALITY TEAM consolidated summary":
 
                 st.info(
-                    "📊 A single consolidated email will be sent to the DATA TEAM "
+                    "📊 A single consolidated email will be sent to the QUALITY TEAM "
                     "with all users and all incidents. This is independent of the "
                     "selected Email Mode, but the mode is shown for reference."
                 )
 
                 summary_recipient = "data.analyst7@communitylawgroup.com"
-                summary_cc = ["katterine@communitylawgroup.com"]
+                summary_cc = [
+                    "hrcoordinator@communitylawgroup.com",
+                    "astrid@communitylawgroup.com",
+                    "diana.lopez@communitylawgroup.com",
+                    "katterine@communitylawgroup.com",
+                ]
                 summary_subject = (
                     f"[{send_mode}] Time Control Platform - Consolidated Incident Summary"
                 )
@@ -1655,7 +1665,7 @@ if (
                     This is a consolidated summary of all non-compliant and
                     attendance-mismatch incidents identified by the Time Control
                     Platform for the period under review. It is intended for the
-                    DATA TEAM to review all users in a single view.
+                    QUALITY TEAM to review all users in a single view.
                 </p>
             </td>
         </tr>
@@ -1700,7 +1710,7 @@ if (
 
                 st.divider()
 
-                if st.button("📧 Send Consolidated Summary to DATA TEAM"):
+                if st.button("📧 Send Consolidated Summary to QUALITY TEAM"):
 
                     success, message = send_test_email(
                         recipient=summary_recipient,
@@ -1710,7 +1720,7 @@ if (
                     )
 
                     if success:
-                        st.success("✅ Consolidated summary sent to DATA TEAM.")
+                        st.success("✅ Consolidated summary sent to QUALITY TEAM.")
                     else:
                         st.error(f"❌ SMTP Error: {message}")
 
